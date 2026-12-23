@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+**/dist
+legacy
+docs
+data
+config
+.env
+.env.*
+.git
+.github
+*.log

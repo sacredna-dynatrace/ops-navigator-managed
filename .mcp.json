@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "dynatrace-managed": {
+      "command": "node",
+      "args": [
+        "--env-file-if-exists=.env",
+        "node_modules/@dynatrace-oss/dynatrace-managed-mcp-server/dist/index.js"
+      ],
+      "env": {
+        "DT_CONFIG_FILE": "config/dt-config.yaml",
+        "LOG_OUTPUT": "stderr-all"
+      }
+    }
+  }
+}

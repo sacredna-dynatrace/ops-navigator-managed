@@ -1,0 +1,23 @@
+name: CI
+
+# Typecheck, lint, test and build on every push to main and every pull request (AGENTS.md).
+# No deploy and no live checks: those need Managed and Anthropic credentials, which stay out of this repository.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
