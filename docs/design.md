@@ -66,10 +66,11 @@ Dynatrace **Managed** 환경에서 ops-navigator의 핵심 분석 기능을 쓸 
 | 영역 | 선택 | 이유 |
 |---|---|---|
 | 웹 | React 18, React Router 6, Vite, Strato | 원본 컴포넌트 재사용. Strato는 Apache-2.0 ✅ |
-| BFF | Fastify 5, TypeScript, `undici` | SSE와 스트리밍이 간단하고, 스키마 검증이 내장됨 |
+| 런타임 | **Node 26 LTS** (≥26.12.1) | MCP 서버 2.x의 요구 사항 ✅ (`engines.node >=26.12.1 <27`). BFF와 Docker 이미지를 같은 버전으로 맞춤 |
+| BFF | Fastify 5, TypeScript, 내장 `fetch` | SSE와 스트리밍이 간단하고, 스키마 검증이 내장됨. 프록시는 `NODE_USE_ENV_PROXY=1` |
 | AI | `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk` | 공식 SDK. MCP 변환 헬퍼 `mcpTools()`를 제공 ✅ |
 | 검증 | `zod` | 도구 입력과 API 응답 검증 |
-| 저장소 | SQLite (`better-sqlite3`) | 단일 서버, 운영 부담 최소. 🔍 Windows 빌드 확인 |
+| 저장소 | SQLite (Node 내장 `node:sqlite`) | 단일 서버, 운영 부담 최소. 네이티브 빌드가 없어 Windows와 Docker 모두 간단 |
 | 패키지 | npm workspaces (`web`, `server`, `shared`) | 한 저장소, 한 번의 빌드 |
 | 배포 | Docker 이미지 하나 (Node + 빌드된 web + MCP 패키지 포함) | 폐쇄망 대응 |
 
@@ -139,7 +140,7 @@ ops-navigator-managed/
 | GET | `/api/health` | BFF, Managed API, MCP, Anthropic 연결 상태 (§7.4) |
 | GET | `/api/health/live` | 프로세스 생존만 확인 (LB 헬스체크용, 인증 없음) |
 | GET | `/api/config` | 브라우저에 공개해도 되는 설정만: 환경 이름, 클래식 UI base URL, AI 사용 가능 여부 |
-| GET | `/api/zones` | Management Zone 목록 `{id, name}[]` (원본 세그먼트 선택기 대체) |
+| GET | `/api/zones` | Management Zone 목록 `{id, name}[]` (원본 세그먼트 선택기 대체). Settings 2.0에서 읽고, 화면은 이름으로 거른다(`mzName("…")`) |
 | GET | `/api/tags?from&to` | 서비스 태그 후보 (원본 `useServiceTagOptions` 대체) |
 
 ### 4.2 Blast radius
@@ -255,7 +256,7 @@ Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계
 - 목록 API는 `nextPageKey`로 끝까지 읽되, 기능별 상한(cap)을 두고 **잘렸으면 응답에 `truncated`로 알린다**. 원본 notes §2의 "잘림은 조용히 일어나므로 UI가 알려야 한다" 원칙을 유지한다.
 - 캐시: 엔티티와 관계 5분, 문제 목록 30초, 문제 상세 60초, MZ 목록 10분.
 - 필요한 토큰 스코프(Step 0·1): `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport`. 이 중 `DataExport`는 MCP의 `get_environments_info`가 요구한다(이슈 #68).
-  - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`만 준다.
+  - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`, `settings.read`(Management Zone 목록, Settings 2.0 `builtin:management-zones`)만 준다.
 
 ### 5.5 Blast radius 그래프 조립 (`domain/blastRadius.ts`)
 원본은 `smartscapeEdges`와 `dt.entity.service`의 `called_by`를 썼다. Managed에서는 다음 순서로 조립한다.
@@ -294,12 +295,12 @@ API 호출 예산: 문제 하나당 Managed API 호출 **20회 이하**를 목�
 ```yaml
 # config/dt-config.example.yaml (MCP 서버용)
 - alias: prod
-  apiEndpointUrl: https://managed.example.com/e/abcd-1234/api
+  apiEndpointUrl: https://managed.example.com/     # 클러스터 기본 URL만. /e/{environmentId}는 MCP 서버가 붙인다 ✅ (2.0.0 changelog)
   environmentId: abcd-1234
   apiToken: ${DT_MCP_TOKEN}
   # httpsProxyUrl: http://proxy:8080
 ```
-🔍 `apiEndpointUrl` 형식(`/api`를 붙이는지)은 MCP README 예시대로 Step 0에서 확인한다.
+MCP 서버는 의존성 `@dynatrace-oss/dynatrace-managed-mcp-server@2.0.0`으로 고정한다(2.0.0부터 설정 파일의 `${VAR}`가 비어 있으면 시작하지 않는다).
 
 ### 6.3 도구 허용 목록 (`ai/tools/registry.ts`)
 기능별로 필요한 도구만 노출해 도구 정의 토큰을 줄이고 엉뚱한 조회를 막는다(이름 앞의 `dynatrace_managed_`는 생략).

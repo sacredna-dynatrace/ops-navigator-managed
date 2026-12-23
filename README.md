@@ -33,13 +33,14 @@ BFF (Fastify)  ──> Dynatrace Managed API v2        (화면 데이터)
 
 ## 개발 환경
 
-필요한 것: Node.js 20.19 이상(24 권장), Dynatrace Managed 환경, API 토큰 2개, Anthropic API 키.
+필요한 것: **Node.js 26.12 이상**(Dynatrace Managed MCP 서버의 요구 사항), Dynatrace Managed 환경, API 토큰 2개, Anthropic API 키.
+Node 24 이하에서도 화면과 BFF는 동작하지만 MCP 서버가 시작되지 않아 AI 기능이 꺼집니다(`/api/health`에 이유가 표시됩니다).
 
 ### 1. 토큰
 
 | 토큰 | 스코프 | 쓰는 곳 |
 | --- | --- | --- |
-| 화면용 (`DT_API_TOKEN`) | `problems.read`, `entities.read`, `metrics.read` | BFF가 화면 데이터를 읽을 때 |
+| 화면용 (`DT_API_TOKEN`) | `problems.read`, `entities.read`, `metrics.read`, `settings.read` | BFF가 화면 데이터를 읽을 때 |
 | MCP용 (`DT_MCP_TOKEN`) | `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport` | Claude가 MCP로 조회할 때 |
 
 ### 2. 설정
@@ -59,7 +60,7 @@ cp config/dt-config.example.yaml config/dt-config.yaml
 npm run dev        # BFF :8080 + 화면 :5173 (화면이 /api 를 BFF로 넘김)
 ```
 
-연결 상태는 http://localhost:5173/api/health 에서 확인합니다.
+연결 상태는 화면 상단의 **Status** 페이지(http://localhost:5173/poc)에서 확인합니다. Strato 구성 요소 렌더링 점검(PoC)도 같은 페이지에 있습니다.
 
 ### 4. 점검 스크립트
 
