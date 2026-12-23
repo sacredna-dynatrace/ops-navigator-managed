@@ -20,7 +20,8 @@ const SERIES = {
   closed: { name: "종료", color: Colors.Border.Neutral.DefaultActive },
 } as const;
 
-const stepFor = (span: number) => STEPS.find((step) => span / step <= MAX_BARS) ?? STEPS[STEPS.length - 1];
+const LARGEST_STEP = 24 * HOUR;
+const stepFor = (span: number): number => STEPS.find((step) => span / step <= MAX_BARS) ?? LARGEST_STEP;
 
 /**
  * Bucket starts line up with the clock in the viewer's time zone - 02:15, 02:30, and midnight for

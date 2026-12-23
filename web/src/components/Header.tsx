@@ -1,0 +1,25 @@
+import React from "react";
+import { Link } from "react-router-dom";
+import { AppHeader } from "@dynatrace/strato-components/layouts";
+import { api } from "../api/client";
+import { useApi } from "../api/useApi";
+
+export const Header = () => {
+  const config = useApi(api.config);
+  return (
+    <AppHeader>
+      <AppHeader.Navigation>
+        <AppHeader.Logo as={Link} to="/blast-radius" />
+        <AppHeader.NavigationItem as={Link} to="/blast-radius">Blast radius</AppHeader.NavigationItem>
+        <AppHeader.NavigationItem as={Link} to="/topology">Topology</AppHeader.NavigationItem>
+        <AppHeader.NavigationItem as={Link} to="/security">Security</AppHeader.NavigationItem>
+        <AppHeader.NavigationItem as={Link} to="/poc">Status</AppHeader.NavigationItem>
+      </AppHeader.Navigation>
+      <AppHeader.ActionItems>
+        <span className="version-badge">
+          {config.data ? `${config.data.environmentName} · ${config.data.user} · v${config.data.version}` : "…"}
+        </span>
+      </AppHeader.ActionItems>
+    </AppHeader>
+  );
+};

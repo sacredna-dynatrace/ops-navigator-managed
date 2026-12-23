@@ -1,45 +1,22 @@
-# DT APP files
-.dt-app/*
-!/.dt-app/deployment.json
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
 
-# Compiled output
-/dist
-/build
-/tmp
+# Secrets and environment-specific config: only *.example.* files are committed
+.env
+.env.*
+!.env.example
+config/*
+!config/*.example.yaml
 
-# Deployment artifact
-/out
+# Runtime data (SQLite, MCP logs)
+data/
+*.log
 
-# Dependencies
-/node_modules
-
-# IDEs and editors
-/.idea
-*.iml
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-.history/
-
-# IDE - VSCode
-/.vscode/*
-!/.vscode/settings.json
-!/.vscode/tasks.json
-!/.vscode/launch.json
-!/.vscode/extensions.json
-
-# System Files
+# IDEs and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
 .DS_Store
 Thumbs.db
-
-# app-settings plugin local files
-/settings/local-mock-data/secrets.json
-/settings/local-mock-data/persistence/
-
-# Infra check: saved query results are tenant data
-/infra-tests/fixtures/
-/morning-tests/fixtures/
-/security-tests/fixtures/
