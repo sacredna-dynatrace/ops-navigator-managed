@@ -79,7 +79,7 @@ npm run smoke:claude -w server    # Claude + MCP 연결 스모크 테스트 (API
 
 ```bash
 docker build -t ops-navigator-managed .
-docker run --env-file .env -v "$PWD/config:/app/config:ro" -p 127.0.0.1:8080:8080 ops-navigator-managed
+docker run --env-file .env -v "$PWD/config:/app/config:ro" -v opsnav-data:/app/data -p 127.0.0.1:8080:8080 ops-navigator-managed
 ```
 
 컨테이너로 실행할 때는 `config/app.yaml`의 `server.bindHost`를 `0.0.0.0`으로 바꿉니다. `127.0.0.1`이면 컨테이너 안에서만 열려 PC에서 접속되지 않습니다. 외부 노출은 `-p 127.0.0.1:8080:8080`이 PC 안으로 제한합니다. `npm start`나 `npm run dev`로 직접 실행할 때는 `127.0.0.1`로 되돌리세요.

@@ -7,11 +7,12 @@
  * - When the process ends it is restarted with backoff; until then calls fail fast.
  * - stderr lines are kept (last 30, token-like strings redacted) for /api/health.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { parse } from "yaml";
 import { ROOT_DIR, type AppConfig } from "../config.js";
 
 export const MCP_PACKAGE = "@dynatrace-oss/dynatrace-managed-mcp-server";
@@ -148,4 +149,17 @@ const listAllTools = async (client: Client): Promise<Tool[]> => {
     cursor = page.nextCursor;
   } while (cursor);
   return tools;
+};
+
+/**
+ * The name the MCP server's configuration gives the environment the screens show: the entry with the
+ * same environment id, or the only one. Every tool call has to name it.
+ */
+export const environmentAlias = (config: Pick<AppConfig, "mcpConfigPath" | "managed">): string => {
+  if (!existsSync(config.mcpConfigPath)) return "";
+  const parsed = parse(readFileSync(config.mcpConfigPath, "utf8")) as unknown;
+  const entries = (Array.isArray(parsed) ? parsed : []) as { alias?: string; environmentId?: string }[];
+  const match = entries.find((entry) => entry.environmentId && config.managed.apiBase.includes(entry.environmentId)) ?? (entries.length === 1 ? entries[0] : undefined);
+  if (!match?.alias) throw new Error(`${config.mcpConfigPath}: no entry with an alias for the environment in managed.apiBase`);
+  return match.alias;
 };

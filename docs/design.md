@@ -168,7 +168,8 @@ type BlastGraph = {
 |---|---|---|
 | POST | `/api/ai/problem/:problemId` | 문제 분석 시작. 본문 `{language, timeZone}`. 응답은 `text/event-stream` |
 | POST | `/api/ai/conversations/:id/messages` | 이어 묻기. 본문 `{text}`. 응답은 SSE |
-| GET | `/api/ai/conversations/:id` | 대화 기록 (패널 다시 열기용) |
+| GET | `/api/ai/problem/:problemId` | 최근 24시간 안의 마지막 분석. 없으면 `conversation: null` |
+| GET | `/api/ai/conversations/:id` | 대화 기록. 진행 중(`running`)이면 화면이 3초마다 다시 읽는다 |
 | POST | `/api/ai/conversations/:id/cancel` | 진행 중인 분석 중단 (AbortController) |
 | GET | `/api/ai/usage` | 오늘과 이번 달 사용량 (토큰, 추정 비용) |
 
@@ -177,10 +178,14 @@ SSE 이벤트 형식:
 event: conversation   data: {"id":"c_…"}
 event: tool           data: {"name":"dynatrace_managed_get_problem_details","summary":"P-2612345","phase":"start"}
 event: tool           data: {"name":"…","phase":"end","ok":true,"bytes":18234,"truncated":true}
+event: note           data: {"text":"호출하는 서비스를 확인합니다"}
 event: text           data: {"delta":"근본 원인은 …"}
 event: done           data: {"stopReason":"end_turn","usage":{"input":31200,"cacheRead":9800,"output":2100},"costUsd":0.19,"toolCalls":7}
 event: error          data: {"code":"budget_exceeded","message":"…"}
 ```
+모든 `data`에는 이벤트 이름과 같은 `type`이 들어 있다(타입은 `shared/src/api-types.ts`의 `AiEvent`). `note`는 도구 호출 사이에 Claude가 남기는 진행 설명이다.
+분석은 브라우저 연결이 아니라 대화에 속한다. 패널을 닫아도 계속되고, 다시 열면 이어서 보인다. 같은 문제를 분석하는 중에 또 요청하면 409와 진행 중인 대화 ID를 돌려준다. 한도 초과는 429, MCP 미준비는 503이다.
+
 `tool` 이벤트는 화면에 "조회 중: 문제 상세 → 서비스 관계 → 응답시간 지표…"처럼 진행 상황을 보여 주는 데 쓴다. 원본 NodeAnalyze의 "수집 중 n/m" 표시와 같은 역할이다.
 
 ---
@@ -283,9 +288,11 @@ Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계
 | 모델 | `claude-opus-5-5` | 설정 파일에서 바꿀 수 있음 |
 | thinking | 생략 (adaptive가 기본) | Opus 5.5에서는 끌 수 없음 |
 | effort | 문제 분석 `high`, 이어 묻기 `medium` | Opus 5.5의 기본값은 `medium`이므로 명시함 |
+| 이어 묻기의 effort 변경 | 대화 중간의 `role: "system"` 메시지 (`mid-conversation-output-config-2026-07-01`) | 요청의 `effort`를 바꾸면 프롬프트 캐시가 무효가 되므로 대화 내내 `high`로 두고 메시지로 낮춘다 |
+| 진행 설명 | `thinking.display: "updates"` (`thinking-display-updates-2026-08-18`) | 추론 내용은 받지 않고 진행 설명만 받는다 |
 | max_tokens | 64000 (스트리밍) | |
 | fallbacks | `betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"` | 안전 분류기가 거절하면 서버가 자동으로 다른 모델로 재시도 |
-| 프롬프트 캐시 | 시스템 프롬프트(플레이북)와 도구 정의에 `cache_control` | 순서는 tools → system → messages. 바뀌는 값(시각, 문제 ID)은 messages에만 둠 |
+| 프롬프트 캐시 | 시스템 프롬프트(도구 정의 포함)와 대화 끝, 두 곳에 `cache_control` | 순서는 tools → system → messages. 바뀌는 값(시각, 문제 ID)은 messages에만 둠 |
 | 인증 | `ANTHROPIC_API_KEY` 환경변수 | 로컬 개발은 `ant auth login`으로 대체 가능 |
 | 네트워크 | `HTTPS_PROXY`가 있으면 SDK `fetchOptions`/dispatcher로 프록시 설정 🔍 | |
 
@@ -363,19 +370,22 @@ for (let turn = 0; turn < LIMITS.maxTurns; turn++) {
 
 규칙:
 - `assistant` 메시지는 **응답의 `content` 전체를 수정 없이** 이력에 넣는다. thinking 블록을 지우거나 고치면 다음 턴에서 오류가 날 수 있다.
+  - 예외는 하나다. 응답 도중에 다른 모델로 넘어간(fallback) 경우, API 규칙에 따라 마지막 `fallback` 블록 앞의 thinking과 도구 호출을 뺀다(`replayable`).
 - 한 턴의 모든 `tool_result`는 **하나의 user 메시지**로 보낸다. 실패한 도구는 `is_error: true`로 결과를 보내고, 빠뜨리지 않는다.
-- 도구 입력은 `zod`나 JSON Schema로 검증한 뒤 실행한다. `from`/`to`가 24시간을 넘으면 거부하고 오류로 알린다(플레이북과 같은 규칙).
-- **상한 (`guard.ts`, 설정 가능):** 분석 한 건당 도구 호출 25회, 턴 12회, 입력 토큰 40만. 사용자 하루 20건, 월 비용 US$50. 초과가 임박하면 "지금까지 근거로 결론을 내라"는 시스템 메시지를 덧붙여 마지막 턴을 돌린다.
+- 도구 입력은 `zod`나 JSON Schema로 검증한 뒤 실행한다. `from`/`to`가 24시간을 넘으면 거부하고 오류로 알린다(플레이북과 같은 규칙). `list_problems`와 `discover_entities`는 반복 여부를 보기 위해 31일까지 허용한다.
+- `environment_alias`는 도구 정의에서 빼고 BFF가 채운다. 값은 `config/dt-config.yaml`에서 `managed.apiBase`와 환경 ID가 같은 항목의 `alias`다.
+- **상한 (`guard.ts`, 설정 가능):** 분석 한 건당 도구 호출 25회, 턴 12회, 입력 토큰 40만. 사용자 하루 20건, 월 비용 US$50. 초과가 임박하면 "지금까지 근거로 결론을 내라"는 시스템 메시지를 덧붙이고, 그래도 도구를 부르면 `tool_choice: none`으로 답하게 한다. 하루 건수에는 분석과 이어 묻기를 모두 센다. 하루와 한 달의 기준은 UTC다(한국 시간 오전 9시에 바뀐다).
 
 ### 6.5 도구 결과 가공 (`ai/tools/shape.ts`)
 | 도구 | 가공 |
 |---|---|
-| `query_metrics_data` | 시계열 점이 120개를 넘으면 다운샘플한다. 각 시리즈에 min/avg/max/last 요약을 붙인다. |
-| `query_logs` | 최대 50줄, 한 줄 500자로 자른다. 같은 메시지 패턴은 묶어서 횟수로 표시한다. |
-| `discover_entities` | `entityId`, `displayName`, `type`, 태그만 남긴다. 최대 100개. |
-| 공통 | 결과가 40KB를 넘으면 잘라내고 `"[truncated: N bytes omitted]"`를 붙인다. IPv4, 이메일, URL 쿼리 문자열은 마스킹한다(`shared/mask.ts`). |
+| `query_metrics_data` | 시계열 점이 120개를 넘으면 여러 점을 묶어 평균/최대로 줄인다. 각 시리즈에 min/avg/max/last 요약을 붙이고, 시각을 UTC로 바꾼다. |
+| `query_logs` | 숫자와 ID만 다른 메시지는 묶어서 횟수로 표시한다. 최대 50묶음, 한 줄 500자. |
+| `list_events` | MCP 서버가 `[object Object]`로만 돌려주는 속성을 지운다. 속성은 `get_event_details`로 본다. |
+| JSON으로 오는 상세 | 아이콘 같은 불필요한 항목을 지우고 epoch 시각을 UTC로 바꾼다. |
+| 공통 | 도구 응답 끝의 "Next Steps" 안내를 지운다. 결과가 40KB를 넘으면 잘라내고 `"[truncated: N bytes omitted]"`를 붙인다. IPv4, 이메일, URL 쿼리 문자열은 마스킹한다(`shared/mask.ts`). |
 
-### 6.6 Managed 플레이북 (`ai/prompts/playbook.ts`) — 초안
+### 6.6 Managed 플레이북 (`ai/prompts/playbook.ts`) — v1 구현됨, 아래는 초안
 원본 `problemAnalysis.ts`의 지시문은 DQL 문법과 Grail 필드를 다루므로 쓰지 않는다. 다음 골격으로 새로 쓴다. 실제 문장은 Step 1에서 실측 결과를 보며 다듬는다.
 
 ```

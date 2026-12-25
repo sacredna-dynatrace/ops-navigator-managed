@@ -13,7 +13,9 @@ import { DtError, type DtClient } from "./dt/client.js";
 import { linksTo } from "./dt/links.js";
 import { readZones } from "./dt/zones.js";
 import { BlastRadius } from "./domain/blastRadius.js";
+import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
+import { Analyst, type AnalystDeps } from "./ai/analyst.js";
 import type { McpStatus } from "./ai/mcp.js";
 import { missingTools } from "./ai/tools/registry.js";
 
@@ -29,7 +31,8 @@ export type AppDeps = {
   /** Null when DT_API_TOKEN is not set. */
   dt: DtClient | null;
   mcpStatus: () => McpStatus;
-  claudeReady: boolean;
+  /** Null when the AI is off or ANTHROPIC_API_KEY is not set. */
+  ai: Pick<AnalystDeps, "client" | "mcp" | "alias" | "store"> | null;
   webDist?: string;
   logger?: boolean | object;
 };
@@ -67,6 +70,20 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return reply.code(500).send({ error: "internal", message: "Internal error" });
   });
 
+  const blast = dt ? new BlastRadius(dt, linksTo(uiBaseOf(config)), config.managed.caps.problems) : null;
+  const analyst = deps.ai && blast
+    ? new Analyst({ ...deps.ai, source: blast, ai: config.ai, log: (event, message) => app.log.info(event, message) })
+    : null;
+  app.addHook("preClose", async () => analyst?.stop());
+  /** Why an analysis cannot start now, whoever asks; null when it can. */
+  const aiOffReason = (): string | null => {
+    if (!config.ai.enabled) return "설정에서 AI를 껐습니다 (ai.enabled: false).";
+    if (!deps.ai) return "서버에 ANTHROPIC_API_KEY가 설정되지 않았습니다.";
+    if (!blast) return "서버에 DT_API_TOKEN이 설정되지 않았습니다.";
+    const mcp = deps.mcpStatus();
+    return mcp.state === "ready" ? null : `Dynatrace MCP 서버가 준비되지 않았습니다 (${mcp.detail}).`;
+  };
+
   app.get("/api/health/live", async () => ({ ok: true }));
 
   app.get("/api/health", async (): Promise<Health> => {
@@ -83,9 +100,12 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
       },
       anthropic: !config.ai.enabled
         ? { state: "off", detail: "ai.enabled is false" }
-        : deps.claudeReady
-          ? { state: "ok", detail: `key set; model ${config.ai.model}` }
-          : { state: "off", detail: "ANTHROPIC_API_KEY is not set" },
+        : !deps.ai
+          ? { state: "off", detail: "ANTHROPIC_API_KEY is not set" }
+          : analyst?.lastError
+            ? { state: "warn", detail: `last call failed: ${analyst.lastError}` }
+            : { state: "ok", detail: `key set; model ${config.ai.model}` },
+      aiUsage: usageCheck(analyst?.usage("").month),
     };
   });
 
@@ -93,7 +113,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     version: config.version,
     environmentName: config.managed.name,
     uiBase: uiBaseOf(config),
-    aiEnabled: config.ai.enabled && deps.claudeReady && deps.mcpStatus().state === "ready",
+    aiEnabled: aiOffReason() === null,
+    aiOffReason: aiOffReason(),
     user: request.user,
   }));
 
@@ -102,7 +123,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return readZones(dt);
   });
 
-  blastRoutes(app, dt ? new BlastRadius(dt, linksTo(uiBaseOf(config)), config.managed.caps.problems) : null);
+  blastRoutes(app, blast);
+  aiRoutes(app, analyst, () => aiOffReason() ?? "AI is off");
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");
   if (existsSync(resolve(webDist, "index.html"))) {
@@ -115,6 +137,11 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   }
 
   return app;
+};
+
+const usageCheck = (month: { costUsd: number; maxUsd: number } | undefined): HealthCheck => {
+  if (!month) return { state: "off", detail: "AI is off" };
+  return { state: month.costUsd >= month.maxUsd ? "error" : month.costUsd >= 0.8 * month.maxUsd ? "warn" : "ok", detail: `US$${month.costUsd.toFixed(2)} of US$${month.maxUsd} this month` };
 };
 
 const managedCheck = async (dt: DtClient | null): Promise<HealthCheck> => {
