@@ -5,6 +5,7 @@ import type { Links } from "../dt/links.js";
 import { readProblems } from "../dt/problems.js";
 import { readServiceHealth } from "../dt/serviceHealth.js";
 import { readTopology } from "../dt/topology.js";
+import { settle } from "./settle.js";
 
 export type FlowSource = { dt: DtClient; links: Links; problemCap: number };
 
@@ -36,12 +37,4 @@ export const readServiceFlow = async ({ dt, links, problemCap }: FlowSource, win
     failed: [health, problems].flatMap(({ failed }) => (failed ? [failed] : [])),
     truncated: [...topology.truncated, ...(health.value?.truncated ?? []), ...(problems.value?.truncated ?? [])],
   };
-};
-
-const settle = async <T>(part: string, read: Promise<T>): Promise<{ value: T | null; failed: { part: string; message: string } | null }> => {
-  try {
-    return { value: await read, failed: null };
-  } catch (error) {
-    return { value: null, failed: { part, message: error instanceof Error ? error.message : String(error) } };
-  }
 };

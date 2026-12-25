@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { NumberInputV2, Select, Switch, ToggleButtonGroup } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Text } from "@dynatrace/strato-components/typography";
-import { ExternalLinkIcon, FormatListNumberedIcon, XmarkIcon } from "@dynatrace/strato-icons";
+import { ExternalLinkIcon, XmarkIcon } from "@dynatrace/strato-icons";
 import { useSearchParams } from "react-router";
 import type { FlowApp, FlowService, ServiceFlowResponse } from "@opsnav/shared/api-types";
 import { DEFAULT_ALERT, alertLabel, buildServiceFlow, describeRate, formatFailed, formatMs, isAlerted, isQuiet, relatedOnly, relatedTo, serviceTypeLabel, slowRule, type AlertRule, type FlowRate, type FlowStart } from "@opsnav/shared/serviceFlow";
@@ -10,6 +10,7 @@ import { api } from "../api/client";
 import { useApi, type ApiState } from "../api/useApi";
 import { useFullScreen } from "../hooks/useFullScreen";
 import { STATUS, TIER, VIRTUAL } from "../theme/colors";
+import { CapControl, capLabel, readCap } from "./CapControl";
 import { RefreshControl, type RefreshControlProps } from "./RefreshControl";
 import { ServiceFlowGraph } from "./ServiceFlowGraph";
 import { ServiceFlowOverview } from "./ServiceFlowOverview";
@@ -27,41 +28,12 @@ type Canvas = "overview" | "fit";
  * an entry point.
  */
 const IDLE_PER_MINUTE = 0.1;
-
-/**
- * Services drawn per column. This view draws every service by default - the point is the whole
- * flow - unlike the map's Top N, so it keeps its own remembered choice. 0 means all.
- */
-const CAP_OPTIONS = [0, 10, 20, 30] as const;
 const CAP_KEY = "ops-navigator.flow.perColumn";
-const readCap = (): number => {
-  try {
-    const stored = window.localStorage.getItem(CAP_KEY);
-    const value = Number(stored);
-    return stored !== null && (CAP_OPTIONS as readonly number[]).includes(value) ? value : 0;
-  } catch {
-    return 0;
-  }
-};
-const capLabel = (value: number) => (value === 0 ? "All services" : `Top ${value}`);
-const CapControl = ({ value, onChange }: { value: number; onChange: (value: number) => void }) => (
-  <Select name="flow-per-column" aria-label="Services drawn per column" value={String(value)} onChange={(next) => {
-    const count = Number(next);
-    if (!(CAP_OPTIONS as readonly number[]).includes(count)) return;
-    try { window.localStorage.setItem(CAP_KEY, String(count)); } catch { /* the choice just is not remembered */ }
-    onChange(count);
-  }}>
-    <Select.Trigger>
-      <Select.DisplayValue>
-        <Select.Prefix><FormatListNumberedIcon /></Select.Prefix>
-        <Text as="p">{capLabel(value)}</Text>
-      </Select.DisplayValue>
-    </Select.Trigger>
-    <Select.Content width="220px">
-      {CAP_OPTIONS.map((count) => <Select.Option key={count} value={String(count)}>{capLabel(count)} per column</Select.Option>)}
-    </Select.Content>
-  </Select>
-);
+
+/** `/topology?view=flow` opens this view; an application or service in the address starts it there. */
+export const FLOW_VIEW = "flow";
+export type FlowStartParam = { app: string } | { service: string } | null;
+export const flowSearch = (start: FlowStartParam) => ({ view: FLOW_VIEW, ...start });
 
 /** What draws a service red - failure share, p50 or p95 response time, or an open problem - remembered per browser. */
 const ALERT_KEY = "ops-navigator.flow.highlight";
@@ -148,7 +120,7 @@ const StartPicker = ({ apps, services, serviceCount, alerted, rule, rates, value
  * call graph itself, it would cut calls out of the middle of a chain.
  */
 export const ServiceFlowView = ({ flow, refresh }: { flow: ApiState<ServiceFlowResponse>; refresh: RefreshControlProps }) => {
-  const [perColumn, setPerColumn] = useState(readCap);
+  const [perColumn, setPerColumn] = useState(() => readCap(CAP_KEY));
   const [canvas, setCanvas] = useState<Canvas>("overview");
   const [alertRule, setAlertRule] = useState(readAlert);
   const [hideIdle, setHideIdle] = useState(false);
@@ -200,7 +172,7 @@ export const ServiceFlowView = ({ flow, refresh }: { flow: ApiState<ServiceFlowR
 
   const pick = (kind: "app" | "service" | "all", id = "") => {
     setFocusId(null);
-    setParams(kind === "all" ? {} : { [kind]: id });
+    setParams(flowSearch(kind === "app" ? { app: id } : kind === "service" ? { service: id } : null));
   };
 
   /** The services the flow is drawn from: all of them, or the ones busy enough when idle ones are hidden. The start always stays. */
@@ -276,7 +248,7 @@ export const ServiceFlowView = ({ flow, refresh }: { flow: ApiState<ServiceFlowR
       {isFull && messages}
       {layout && start !== null ? <>
         <div className="panel-heading"><div>
-          <p>Every service and who it calls, by call depth · {connectedServices} service{connectedServices === 1 ? "" : "s"} across {connectedDepths} call depth{connectedDepths === 1 ? "" : "s"}{layout.isolatedCount > 0 ? ` · ${layout.isolatedCount} with no service calls` : ""}{failingCount > 0 ? ` · ${failingCount} ${alertLabel(alertRule)}` : ""}{hiddenTotal > 0 ? ` · ${hiddenTotal} not drawn (${capLabel(perColumn)} per column)` : ""}{idleHidden > 0 ? ` · ${idleHidden} idle hidden (<${IDLE_PER_MINUTE}/min)` : ""}{pickedHere ? ` · ${pickedHere.size} service${pickedHere.size === 1 ? "" : "s"} match the ${filterNames}, drawn with every path through them` : ""}{shown !== layout && focus ? ` · showing the ${shownServices} service${shownServices === 1 ? "" : "s"} in ${focus.name}'s flow` : ""}{pathOnly && !focus ? " · click a service to show only its flow" : !focus ? " · click a node for its details" : ""}{layout.deeper ? " · the flow goes deeper than shown" : ""}</p>
+          <p>Every service and who it calls, by call depth · {connectedServices} service{connectedServices === 1 ? "" : "s"} across {connectedDepths} call depth{connectedDepths === 1 ? "" : "s"}{layout.isolatedCount > 0 ? ` · ${layout.isolatedCount} with no service calls` : ""}{failingCount > 0 ? ` · ${failingCount} ${alertLabel(alertRule)}` : ""}{hiddenTotal > 0 ? ` · ${hiddenTotal} not drawn (${capLabel(perColumn, "services")} per column)` : ""}{idleHidden > 0 ? ` · ${idleHidden} idle hidden (<${IDLE_PER_MINUTE}/min)` : ""}{pickedHere ? ` · ${pickedHere.size} service${pickedHere.size === 1 ? "" : "s"} match the ${filterNames}, drawn with every path through them` : ""}{shown !== layout && focus ? ` · showing the ${shownServices} service${shownServices === 1 ? "" : "s"} in ${focus.name}'s flow` : ""}{pathOnly && !focus ? " · click a service to show only its flow" : !focus ? " · click a node for its details" : ""}{layout.deeper ? " · the flow goes deeper than shown" : ""}</p>
         </div>
         <div className="flow-panel-tools">
           <div className="flow-legend">
@@ -306,7 +278,7 @@ export const ServiceFlowView = ({ flow, refresh }: { flow: ApiState<ServiceFlowR
           <Switch value={hideIdle} onChange={setHideIdle}>Hide idle</Switch>
           {start.kind === "all" && <Switch value={hideNoCalls} onChange={setHideNoCalls}>Hide no-call services</Switch>}
           <Switch value={pathOnly} onChange={setPathOnly}>Selected path only</Switch>
-          <CapControl value={perColumn} onChange={setPerColumn} />
+          <CapControl value={perColumn} onChange={setPerColumn} storageKey={CAP_KEY} noun="services" />
           <ToggleButtonGroup value={canvas} onChange={(value) => setCanvas(value === "fit" ? "fit" : "overview")} aria-label="Canvas size">
             <ToggleButtonGroup.Item value="overview">Overview</ToggleButtonGroup.Item>
             <ToggleButtonGroup.Item value="fit">Fit to width</ToggleButtonGroup.Item>

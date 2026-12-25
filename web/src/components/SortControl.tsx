@@ -26,14 +26,14 @@ type SortControlProps = {
 };
 
 export const SortControl = ({ value, onChange }: SortControlProps) => {
-  const selected = SORTS.find((sort) => sort.value === value) ?? SORTS[0];
+  const selected = SORTS.find((sort) => sort.value === value) ?? SORTS[0]!;
 
   return (
     <Select
       name="topology-sort"
       aria-label="Rank entities in each column by"
       value={value}
-      onChange={(next) => onChange((SORTS.find((sort) => sort.value === next) ?? SORTS[0]).value)}
+      onChange={(next) => onChange((SORTS.find((sort) => sort.value === next) ?? SORTS[0]!).value)}
     >
       <Select.Trigger>
         <Select.DisplayValue>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
-import type { ServiceFlowResponse } from "@opsnav/shared/api-types";
+import type { ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
 import { DtClient } from "../dt/client.js";
 import { linksTo } from "../dt/links.js";
 import { topologyRoutes } from "./topology.js";
@@ -81,5 +81,49 @@ describe("/api/topology/flow", () => {
     expect((await app.inject("/api/topology/flow?from=now-2h&to=now")).statusCode).toBe(400);
     expect((await app.inject("/api/topology/flow?from=2026-12-25T13:00:00Z&to=2026-12-25T11:00:00Z")).statusCode).toBe(400);
     expect(urls).toHaveLength(0);
+  });
+});
+
+describe("/api/topology/traffic", () => {
+  const URL_TRAFFIC = "/api/topology/traffic?from=2026-12-25T11:00:00.000Z&to=2026-12-25T13:00:00.000Z";
+  const WORKLOAD = "CLOUD_APPLICATION-AEFB0CA91E48CD53", GROUP = "PROCESS_GROUP-02B9992C264DE845", HOST = "HOST-585709C893155052";
+  const respond = (url: URL): Response | undefined => {
+    const metric = url.searchParams.get("metricSelector") ?? "";
+    const only = (id: string, value: number, metricId = metric) => Response.json({ result: [series(metricId, { [id]: value })] });
+    // The API returns a filtered selector rewritten, without its quotes.
+    if (metric.startsWith("builtin:kubernetes.pods:")) return only(WORKLOAD, 1, metric.replace(/"/g, ""));
+    if (metric.startsWith("builtin:kubernetes.workload.pods_desired")) return only(WORKLOAD, 1);
+    if (metric && !metric.startsWith("builtin:service.")) return Response.json({ result: metric.split(/,(?=builtin:)/).map((id) => series(id, { [id.includes("host.") ? HOST : id.includes("apps.") ? APP : WORKLOAD]: 42 })) });
+    switch (url.searchParams.get("entitySelector")) {
+      case "type(SERVICE)": return Response.json({ entities: [{ ...SERVICES[0], fromRelationships: { isServiceOf: [{ id: WORKLOAD, type: "CLOUD_APPLICATION" }], runsOn: [{ id: GROUP, type: "PROCESS_GROUP" }], runsOnHost: [{ id: HOST, type: "HOST" }] } }] });
+      case "type(CLOUD_APPLICATION)": return Response.json({ entities: [{ entityId: WORKLOAD, displayName: "www", properties: { namespaceName: "easytravel" }, toRelationships: { isPgOfCa: [{ id: GROUP, type: "PROCESS_GROUP" }] } }] });
+      case "type(PROCESS_GROUP)": return Response.json({ entities: [{ entityId: GROUP, displayName: "nginx www-*", fromRelationships: { runsOn: [{ id: HOST, type: "HOST" }] } }] });
+      case "type(HOST)": return Response.json({ entities: [{ entityId: HOST, displayName: "gke-node", properties: { monitoringMode: "FULL_STACK" } }] });
+      default: return undefined;
+    }
+  };
+
+  it("joins applications, services, workloads and hosts", async () => {
+    const { app } = setup(respond);
+    const map = (await app.inject(URL_TRAFFIC)).json<TrafficMapResponse>();
+    expect(map).toMatchObject({ failed: [], truncated: [], openProblems: 1, offMap: [] });
+    expect(map.edges.map(({ source, target }) => [source, target])).toEqual([[WORKLOAD, HOST], [APP, WWW], [WWW, WORKLOAD]]);
+    expect(map.nodes.find((node) => node.id === WORKLOAD)).toMatchObject({ value: 1, unit: "pods", workload: { pods: 1, podsDesired: 1, cpu: 42 } });
+    expect(map.nodes.find((node) => node.id === HOST)).toMatchObject({ value: 42, unit: "% CPU" });
+    expect(map.nodes.find((node) => node.id === APP)).toMatchObject({ problems: 1, app: { actions: 42, errors: 42 } });
+  });
+
+  it("counts pods over the last minutes only, so a replaced pod is not counted twice", async () => {
+    const { app, urls } = setup(respond);
+    await app.inject(URL_TRAFFIC);
+    const pods = urls.find((url) => url.searchParams.get("metricSelector")?.startsWith("builtin:kubernetes.pods:"))!;
+    expect([pods.searchParams.get("from"), pods.searchParams.get("to")]).toEqual(["2026-12-25T12:50:00.000Z", "2026-12-25T13:00:00.000Z"]);
+  });
+
+  it("draws the rest when one part cannot be read, and names it", async () => {
+    const { app } = setup((url) => (url.searchParams.get("entitySelector") === "type(HOST)" ? Response.json({ error: { message: "nope" } }, { status: 400 }) : respond(url)));
+    const map = (await app.inject(URL_TRAFFIC)).json<TrafficMapResponse>();
+    expect(map.failed).toMatchObject([{ part: "Hosts" }]);
+    expect(map.edges.map(({ source, target }) => [source, target])).toEqual([[APP, WWW], [WWW, WORKLOAD]]);
   });
 });
