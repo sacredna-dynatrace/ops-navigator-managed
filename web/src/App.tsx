@@ -1,0 +1,30 @@
+import React, { useEffect } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useCurrentTheme } from "@dynatrace/strato-components/core";
+import { PageLayout } from "@dynatrace/strato-components/layouts";
+import { Header } from "./components/Header";
+import { Placeholder } from "./pages/Placeholder";
+import { StratoPoc } from "./pages/StratoPoc";
+
+export const App = () => {
+  // The page's own colours follow Strato's theme (light/dark), as in the SaaS app.
+  const theme = useCurrentTheme();
+  useEffect(() => { document.documentElement.dataset.opsTheme = theme; }, [theme]);
+  return (
+  <PageLayout>
+    <PageLayout.Header>
+      <Header />
+    </PageLayout.Header>
+    <PageLayout.Content>
+      <Routes>
+        <Route path="/" element={<Navigate to="/blast-radius" replace />} />
+        <Route path="/blast-radius" element={<Placeholder title="Blast radius" step="Step 1" />} />
+        <Route path="/topology" element={<Placeholder title="Topology" step="Step 2" />} />
+        <Route path="/security" element={<Placeholder title="Security" step="Step 3" />} />
+        <Route path="/poc" element={<StratoPoc />} />
+        <Route path="*" element={<Navigate to="/blast-radius" replace />} />
+      </Routes>
+    </PageLayout.Content>
+  </PageLayout>
+  );
+};

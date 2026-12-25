@@ -1,0 +1,596 @@
+# ops-navigator-managed 상세 설계안 (Step 0 · Step 1)
+
+- 작성일: 2026-12-23
+- 원본: `C:\tools\custom_apps\ops-navigator` (Dynatrace SaaS AppEngine 앱, app.version 1.0.139)
+- 상태: 승인됨 (2026-12-23). Step 0 진행 중. ✅ 표시는 원본 코드나 공식 문서로 확인한 사실, 🔍 표시는 PoC에서 실측으로 확정할 항목이다.
+
+---
+
+## 1. 목표와 범위
+
+### 1.1 목표
+Dynatrace **Managed** 환경에서 ops-navigator의 핵심 분석 기능을 쓸 수 있게 한다.
+- AppEngine, Grail, DQL, AutomationEngine, Assist 없이 동작한다.
+- AI 분석은 **사용자의 Anthropic API 키로 호출하는 Claude**와 **Dynatrace Managed MCP 서버**로 구현한다.
+
+### 1.2 범위
+
+| 구분 | 포함 | 제외 |
+|---|---|---|
+| 페이지 | Blast radius, Topology(트래픽 맵, Infra 맵, 서비스 흐름), Security | Automation, Starfield |
+| AI | 문제 분석(Blast radius), 노드 분석(Topology), 시그널 분석(Security), 이어 묻기 | 워크플로 기반 자동 분석(SRE agent), 예약 리포트 |
+| 기타 | Management Zone 필터, 태그 필터, 딥링크 | 워크플로, bizevents, Davis Analyzer(forecast), Notebook 저장, Settings 위젯 |
+
+### 1.3 단계
+| 단계 | 내용 | 이 문서의 상세 범위 |
+|---|---|---|
+| **Step 0** | 저장소 골격, BFF, Managed API 연결, MCP 연결, Strato 단독 렌더링 검증 | ✔ |
+| **Step 1** | Blast radius 전체와 Claude 문제 분석(MCP 도구 사용) | ✔ |
+| Step 2 | Topology와 노드 분석 | 개요만 (§11) |
+| Step 3 | Security와 트리아지 DB | 개요만 (§11) |
+
+---
+
+## 2. 아키텍처
+
+```
+┌──────────── Browser ────────────┐
+│ React 18 + Strato (Vite 빌드)   │
+│  - 페이지: BlastRadius, ...      │
+│  - fetch /api/*, SSE /api/ai/*   │
+└───────────────┬─────────────────┘
+                │ HTTP (사내 리버스 프록시/SSO 뒤)
+┌───────────────▼──────────────────────────────────────────┐
+│ BFF (Node 20+, Fastify, TypeScript)                       │
+│  ├─ static: web 빌드 결과 서빙                             │
+│  ├─ dt/    Managed API 클라이언트 (토큰·캐시·rate limit)  │
+│  ├─ domain/ 화면용 데이터 조립 (problems, blast graph …)  │
+│  ├─ ai/    Claude 루프 · MCP 클라이언트 · 도구 · 가드     │
+│  └─ store/ SQLite (대화 이력, AI 사용량, 이후 트리아지)   │
+└──────┬─────────────────────┬──────────────────────┬───────┘
+       │ HTTPS               │ stdio                │ HTTPS (프록시 가능)
+┌──────▼───────┐   ┌─────────▼───────────────┐   ┌──▼────────────────┐
+│ Managed API  │◄──│ dynatrace-managed-mcp   │   │ api.anthropic.com │
+│ /e/{env}/api │   │ (자식 프로세스, 읽기전용)│   │ (Claude)          │
+└──────────────┘   └─────────────────────────┘   └───────────────────┘
+```
+
+### 2.1 설계 원칙
+1. **UI 데이터와 AI 데이터를 분리한다.** 화면의 그래프와 표는 BFF가 Managed API를 직접 호출해 결정적으로 만든다. MCP는 Claude 전용이다.
+2. **비밀은 BFF에만 둔다.** Anthropic API 키와 Managed API 토큰은 서버 환경변수로만 주입하고, 브라우저 번들과 응답에 절대 넣지 않는다.
+3. **원본의 순수 로직은 재사용한다.** 그래프 레이아웃, 문제 해석(origin 판정), 마스킹 같은 플랫폼 무관 코드는 `shared/`로 옮긴다.
+4. **MCP 서버를 교체할 수 있게 한다.** Claude에 노출하는 도구는 `ai/tools/` 레지스트리를 거친다. MCP 도구에 문제가 생기면 같은 이름의 도구를 직접 구현해 갈아 끼운다.
+
+### 2.2 기술 선택
+
+| 영역 | 선택 | 이유 |
+|---|---|---|
+| 웹 | React 18, React Router 6, Vite, Strato | 원본 컴포넌트 재사용. Strato는 Apache-2.0 ✅ |
+| 런타임 | **Node 26 LTS** (≥26.12.1) | MCP 서버 2.x의 요구 사항 ✅ (`engines.node >=26.12.1 <27`). BFF와 Docker 이미지를 같은 버전으로 맞춤 |
+| BFF | Fastify 5, TypeScript, 내장 `fetch` | SSE와 스트리밍이 간단하고, 스키마 검증이 내장됨. 프록시는 `NODE_USE_ENV_PROXY=1` |
+| AI | `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk` | 공식 SDK. MCP 변환 헬퍼 `mcpTools()`를 제공 ✅ |
+| 검증 | `zod` | 도구 입력과 API 응답 검증 |
+| 저장소 | SQLite (Node 내장 `node:sqlite`) | 단일 서버, 운영 부담 최소. 네이티브 빌드가 없어 Windows와 Docker 모두 간단 |
+| 패키지 | npm workspaces (`web`, `server`, `shared`) | 한 저장소, 한 번의 빌드 |
+| 배포 | Docker 이미지 하나 (Node + 빌드된 web + MCP 패키지 포함) | 폐쇄망 대응 |
+
+---
+
+## 3. 저장소 구조
+
+```
+ops-navigator-managed/
+├─ package.json                 # workspaces: web, server, shared
+├─ docs/
+│  ├─ design.md                 # 이 문서
+│  └─ managed-api-notes.md      # 실측 노트 — 원본 dynatrace-query-notes.md의 Managed판
+├─ config/
+│  ├─ app.example.yaml          # BFF 설정 예시 (§9)
+│  └─ dt-config.example.yaml    # MCP 서버 설정 예시
+├─ shared/src/
+│  ├─ problem.ts                # AnalysisProblem 타입, origin 판정 (원본 problemAnalysis.ts에서 DQL 제거)
+│  ├─ blastLayout.ts            # 원본 BlastRadiusGraph의 buildBlastLayout (순수 함수)
+│  ├─ mask.ts                   # IPv4·URL 쿼리 마스킹 (원본 agentVerdict 로직)
+│  └─ api-types.ts              # BFF ↔ web 계약 타입
+├─ server/src/
+│  ├─ index.ts                  # Fastify 부트스트랩, static 서빙
+│  ├─ config.ts                 # app.yaml + env 로딩·검증
+│  ├─ dt/
+│  │  ├─ client.ts              # fetch 래퍼: 인증 헤더, 재시도, 429 처리, 동시성 제한
+│  │  ├─ cache.ts               # TTL 캐시 (엔티티 5분, 문제 30초 등)
+│  │  ├─ problems.ts            # /api/v2/problems
+│  │  ├─ entities.ts            # /api/v2/entities (+관계 확장, 페이지네이션)
+│  │  ├─ metrics.ts             # /api/v2/metrics/query
+│  │  └─ links.ts               # 클래식 UI 딥링크 생성
+│  ├─ domain/
+│  │  ├─ blastRadius.ts         # 문제 목록·그래프·요약 조립
+│  │  └─ zones.ts               # Management Zone 목록
+│  ├─ ai/
+│  │  ├─ claude.ts              # Anthropic 클라이언트, 모델 설정
+│  │  ├─ loop.ts                # 스트리밍 수동 루프 (§6.4)
+│  │  ├─ mcp.ts                 # MCP 자식 프로세스 수명주기, listTools
+│  │  ├─ tools/registry.ts      # 기능별 허용 도구, 결과 가공 훅
+│  │  ├─ tools/shape.ts         # 도구 결과 축약·마스킹
+│  │  ├─ prompts/playbook.ts    # Managed 플레이북 (시스템 프롬프트)
+│  │  ├─ prompts/problem.ts     # 문제 분석 첫 메시지
+│  │  └─ guard.ts               # 사용량 한도, 호출 수 상한
+│  ├─ store/db.ts               # SQLite 스키마와 접근 함수
+│  └─ routes/
+│     ├─ health.ts
+│     ├─ zones.ts
+│     ├─ blast.ts
+│     └─ ai.ts
+└─ web/src/
+   ├─ main.tsx, App.tsx         # AppRoot, 라우팅 (/blast-radius, /topology, /security)
+   ├─ api/                      # BFF 호출 함수, SSE 클라이언트
+   ├─ pages/BlastRadius.tsx
+   └─ components/               # 원본에서 이식: BlastRadiusGraph, ProblemTrend, RefreshControl, TagControl …
+      └─ AiPanel.tsx            # 신규: Claude 답변 스트리밍, 도구 호출 진행, 이어 묻기
+```
+
+---
+
+## 4. BFF API 명세
+
+모든 응답은 JSON이다. 시간은 ISO-8601 UTC 문자열이고, 시간 범위는 `from`과 `to` 쿼리로 받는다. Managed API 상대 표기(`now-2h`)도 허용한다.
+
+### 4.1 공통
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/health` | BFF, Managed API, MCP, Anthropic 연결 상태 (§7.4) |
+| GET | `/api/health/live` | 프로세스 생존만 확인 (LB 헬스체크용, 인증 없음) |
+| GET | `/api/config` | 브라우저에 공개해도 되는 설정만: 환경 이름, 클래식 UI base URL, AI 사용 가능 여부 |
+| GET | `/api/zones` | Management Zone 목록 `{id, name}[]` (원본 세그먼트 선택기 대체). Settings 2.0에서 읽고, 화면은 이름으로 거른다(`mzName("…")`) |
+| GET | `/api/tags?from&to` | 서비스 태그 후보 (원본 `useServiceTagOptions` 대체) |
+
+### 4.2 Blast radius
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/blast/problems?from&to&zone&tags&status` | 문제 목록 (`AnalysisProblem[]`)과 잘림 여부 |
+| GET | `/api/blast/problems/:problemId` | 문제 상세: 설명, evidence, 영향 사용자 수, 댓글 |
+| GET | `/api/blast/problems/:problemId/graph?from&to` | 근본 원인 중심 의존 그래프 (`BlastGraph`) |
+
+```ts
+// shared/src/api-types.ts (요지)
+type BlastGraph = {
+  originKind: "root" | "self" | "events";
+  center: string;                                  // entityId
+  nodes: { id: string; name: string; type: EntityKind; ring: number; affected: boolean; link: string | null }[];
+  edges: { from: string; to: string; kind: "calls" | "runsOn" }[];
+  truncated: { kind: string; count: number; cap: number }[];
+};
+type EntityKind = "SERVICE" | "APPLICATION" | "PROCESS_GROUP" | "HOST" | "CLOUD_APPLICATION" | "OTHER";
+```
+
+### 4.3 AI (SSE)
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/ai/problem/:problemId` | 문제 분석 시작. 본문 `{language, timeZone}`. 응답은 `text/event-stream` |
+| POST | `/api/ai/conversations/:id/messages` | 이어 묻기. 본문 `{text}`. 응답은 SSE |
+| GET | `/api/ai/conversations/:id` | 대화 기록 (패널 다시 열기용) |
+| POST | `/api/ai/conversations/:id/cancel` | 진행 중인 분석 중단 (AbortController) |
+| GET | `/api/ai/usage` | 오늘과 이번 달 사용량 (토큰, 추정 비용) |
+
+SSE 이벤트 형식:
+```
+event: conversation   data: {"id":"c_…"}
+event: tool           data: {"name":"dynatrace_managed_get_problem_details","summary":"P-2612345","phase":"start"}
+event: tool           data: {"name":"…","phase":"end","ok":true,"bytes":18234,"truncated":true}
+event: text           data: {"delta":"근본 원인은 …"}
+event: done           data: {"stopReason":"end_turn","usage":{"input":31200,"cacheRead":9800,"output":2100},"costUsd":0.19,"toolCalls":7}
+event: error          data: {"code":"budget_exceeded","message":"…"}
+```
+`tool` 이벤트는 화면에 "조회 중: 문제 상세 → 서비스 관계 → 응답시간 지표…"처럼 진행 상황을 보여 주는 데 쓴다. 원본 NodeAnalyze의 "수집 중 n/m" 표시와 같은 역할이다.
+
+---
+
+## 5. 데이터 계층: Managed API 매핑
+
+### 5.1 원본 DQL 소스와 Managed API 대응
+
+| 원본 (DQL) | Managed API | 비고 |
+|---|---|---|
+| `fetch dt.davis.problems` | `GET /api/v2/problems?from&to&problemSelector&fields=+evidenceDetails,+impactAnalysis,+recentComments` | `problemSelector`: `status("open")`, `managementZones("…")`, `entityTags("…")` ✅ |
+| 문제 하나 | `GET /api/v2/problems/{problemId}` | `rootCauseEntity`, `affectedEntities`, `impactedEntities`, `impactAnalysis.impacts[].estimatedAffectedUsers` |
+| `fetch dt.entity.service` | `GET /api/v2/entities?entitySelector=type(SERVICE)&fields=+fromRelationships,+toRelationships,+tags,+managementZones` | `nextPageKey` 페이지네이션 |
+| `smartscapeEdges calls` | 엔티티의 `fromRelationships.calls` / `toRelationships.calls` | 서비스↔서비스, 애플리케이션→서비스 🔍 |
+| 서비스→프로세스→호스트 | `fromRelationships.runsOn`(PROCESS_GROUP), `runsOnHost`(HOST) 🔍 | 관계 이름은 PoC에서 `entityTypes/{type}`로 확정 |
+| `smartscapeNodes K8S_*` | `type(CLOUD_APPLICATION)`, `CLOUD_APPLICATION_NAMESPACE`, `KUBERNETES_CLUSTER` 🔍 | 클래식 K8s 엔티티 모델 |
+| `smartscapeNodes FRONTEND` | `type(APPLICATION)`, `MOBILE_APPLICATION`, `CUSTOM_APPLICATION` | |
+| 세그먼트 | Management Zone (`mzSelector`, `managementZones(...)`) | 원본 세그먼트 UI를 MZ 선택으로 교체 |
+| `timeseries` | `GET /api/v2/metrics/query?metricSelector&entitySelector&from&to&resolution` | 키 매핑은 §5.2 |
+| `fetch dt.davis.events` | `GET /api/v2/events?eventSelector&entitySelector` | Step 1에서는 AI 도구로만 사용 |
+| `fetch logs` | `GET /api/v2/logs/search`, `/aggregate` (Log Monitoring classic) 🔍 | Step 1에서는 AI 도구로만 사용 |
+| `fetch spans` | **없음** | 노드 분석의 실패 트레이스 근거는 제외 |
+| `fetch user.events` | USQL `GET /api/v1/userSessionQueryLanguage/table` 🔍 | Step 2 이후, 필요할 때만 |
+| `intents` 링크 | 클래식 UI 딥링크 (§5.3) | |
+
+### 5.2 메트릭 키 매핑 (원본 사용 빈도순)
+
+원본의 남길 코드에서 추출한 키다(약 40종). 🔍 항목은 Step 0에서 MCP의 `dynatrace_managed_list_available_metrics`로 대상 클러스터에 존재하는지 확인한다.
+
+| 원본 DQL 키 | Managed 메트릭 셀렉터 (후보) | 단위·주의 |
+|---|---|---|
+| `dt.service.request.count` | `builtin:service.requestCount.total` | |
+| `dt.service.request.response_time` (p50, p95) | `builtin:service.response.time:percentile(50)` / `(95)` | µs. percentile 지원 🔍 |
+| `dt.service.request.failure_count` | `builtin:service.errors.total.count` | |
+| `dt.service.request.failure_rate` | `builtin:service.errors.total.rate` | % |
+| `dt.host.cpu.usage` | `builtin:host.cpu.usage` | % |
+| `dt.host.memory.usage` | `builtin:host.mem.usage` | % |
+| `dt.host.disk.used.percent` | `builtin:host.disk.usedPct` | 디스크 차원 포함 |
+| `dt.host.disk.used` / `avail` | `builtin:host.disk.used` / `builtin:host.disk.avail` | bytes |
+| `dt.host.disk.util_time` | `builtin:host.disk.utilTime` | |
+| `dt.host.net.nic.bytes_rx` / `tx` | `builtin:host.net.nic.bytesRx` / `bytesTx` | |
+| `dt.host.net.nic.link_util_rx` | `builtin:host.net.nic.linkUtilRx` 🔍 | |
+| `dt.process.cpu.usage` | `builtin:tech.generic.cpu.usage` | 프로세스 그룹 인스턴스 단위 |
+| `dt.process.memory.working_set_size` | `builtin:tech.generic.mem.workingSetSize` | |
+| `dt.process.memory.usage` | `builtin:tech.generic.mem.usage` | |
+| `dt.kubernetes.container.cpu_usage` | `builtin:kubernetes.workload.cpu_usage` 🔍 | 워크로드 단위로 집계됨 |
+| `dt.kubernetes.container.memory_working_set` | `builtin:kubernetes.workload.memory_working_set` 🔍 | |
+| `dt.kubernetes.container.limits_cpu` / `requests_cpu` | `builtin:kubernetes.workload.limits_cpu` / `requests_cpu` 🔍 | |
+| `dt.kubernetes.container.limits_memory` / `requests_memory` | `builtin:kubernetes.workload.limits_memory` / `requests_memory` 🔍 | |
+| `dt.kubernetes.pods`, `workload.pods_desired` | `builtin:kubernetes.pods`, `builtin:kubernetes.workload.pods_desired` 🔍 | |
+| `dt.kubernetes.node.cpu_allocatable` / `memory_allocatable` | `builtin:kubernetes.node.cpu_allocatable` / `memory_allocatable` 🔍 | |
+| `dt.frontend.request.count`, `error.count`, `request.duration`, `user_action.duration` | `builtin:apps.web.*` 계열 🔍 | RUM 키는 이름 차이가 커서 Step 2에서 일괄 확정 |
+| `dt.frontend.session/user.active.estimated_count` | `builtin:apps.web.activeSessions` 계열 🔍 | 〃 |
+
+Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계뿐이고 **메트릭은 쓰지 않는다**. 메트릭 매핑을 완전히 확정하는 일은 Step 2의 완료 조건이다.
+
+### 5.3 딥링크 (`server/src/dt/links.ts`)
+원본 `TileLinks.ts`는 SaaS 앱 경로(`/ui/apps/dynatrace.services/...`)를 쓴다. 이를 클래식 UI 해시 경로로 바꾼다. 🔍 대상 Managed 버전에서 각 경로가 열리는지 확인한다.
+
+| 대상 | 경로 |
+|---|---|
+| 문제 | `{base}/#problems/problemdetails;pid={problemId}` |
+| 서비스 | `{base}/#newservices/serviceOverview;id={SERVICE-…}` |
+| 호스트 | `{base}/#newhosts/hostdetails;id={HOST-…}` |
+| 프로세스 그룹 | `{base}/#processgroupdetails;id={PROCESS_GROUP-…}` |
+| 애플리케이션 | `{base}/#uemapplications/uemappmetrics;uemapplicationId={APPLICATION-…}` |
+| 기본값 | `{base}/#entity;id={id}` 🔍 (모든 엔티티에 통하는 경로가 있으면 이걸로 통일) |
+
+`{base}` = `https://{cluster}/e/{environmentId}`. 시간 범위는 `;gtf=c_{fromMs}_{toMs}`를 덧붙인다. 🔍
+
+### 5.4 Managed API 클라이언트 규칙 (`dt/client.ts`)
+- 인증 헤더는 `Authorization: Api-Token {token}`. 토큰은 `DT_API_TOKEN` 환경변수로만 받는다.
+- 동시 요청은 최대 6개로 제한한다(p-limit). 429를 받으면 `Retry-After`를 따르고 최대 3회 재시도한다.
+- 목록 API는 `nextPageKey`로 끝까지 읽되, 기능별 상한(cap)을 두고 **잘렸으면 응답에 `truncated`로 알린다**. 원본 notes §2의 "잘림은 조용히 일어나므로 UI가 알려야 한다" 원칙을 유지한다.
+- 캐시: 엔티티와 관계 5분, 문제 목록 30초, 문제 상세 60초, MZ 목록 10분.
+- 필요한 토큰 스코프(Step 0·1): `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport`. 이 중 `DataExport`는 MCP의 `get_environments_info`가 요구한다(이슈 #68).
+  - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`, `settings.read`(Management Zone 목록, Settings 2.0 `builtin:management-zones`)만 준다.
+
+### 5.5 Blast radius 그래프 조립 (`domain/blastRadius.ts`)
+원본은 `smartscapeEdges`와 `dt.entity.service`의 `called_by`를 썼다. Managed에서는 다음 순서로 조립한다.
+1. 문제 상세에서 `rootCauseEntity`, `affectedEntities`, `impactedEntities`를 얻는다.
+2. origin을 판정한다(원본 로직 재사용): 근본 원인이 있으면 `root`, 없고 영향 엔티티가 하나면 `self`, 여러 개면 `events`. `events`면 의존 관계를 펼치지 않는다.
+3. 중심 엔티티부터 **역방향 `calls` 관계로 BFS**한다(나를 호출하는 서비스와 애플리케이션). 최대 깊이 4, 고리당 최대 노드 40개로 제한한다.
+4. 중심이 PROCESS_GROUP이나 HOST면 `runs` 관계로 그 위에서 도는 서비스를 먼저 찾은 뒤 3을 진행한다.
+5. 엔티티 이름은 `entitySelector=entityId(...)`로 최대 100개씩 묶어서 조회한다(캐시 사용).
+6. 영향 엔티티 집합에 들어 있으면 `affected=true`(원본의 빨간 노드)로 표시한다.
+
+API 호출 예산: 문제 하나당 Managed API 호출 **20회 이하**를 목표로 한다. 🔍 실제 문제 10건으로 측정한다.
+
+---
+
+## 6. AI 계층: Claude + Dynatrace Managed MCP
+
+### 6.1 모델 설정 (`ai/claude.ts`)
+| 항목 | 값 | 비고 |
+|---|---|---|
+| 모델 | `claude-opus-5-5` | 설정 파일에서 바꿀 수 있음 |
+| thinking | 생략 (adaptive가 기본) | Opus 5.5에서는 끌 수 없음 |
+| effort | 문제 분석 `high`, 이어 묻기 `medium` | Opus 5.5의 기본값은 `medium`이므로 명시함 |
+| max_tokens | 64000 (스트리밍) | |
+| fallbacks | `betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"` | 안전 분류기가 거절하면 서버가 자동으로 다른 모델로 재시도 |
+| 프롬프트 캐시 | 시스템 프롬프트(플레이북)와 도구 정의에 `cache_control` | 순서는 tools → system → messages. 바뀌는 값(시각, 문제 ID)은 messages에만 둠 |
+| 인증 | `ANTHROPIC_API_KEY` 환경변수 | 로컬 개발은 `ant auth login`으로 대체 가능 |
+| 네트워크 | `HTTPS_PROXY`가 있으면 SDK `fetchOptions`/dispatcher로 프록시 설정 🔍 | |
+
+### 6.2 MCP 클라이언트 (`ai/mcp.ts`)
+- BFF가 시작할 때 MCP 서버를 **자식 프로세스(stdio)** 로 하나 띄우고 재사용한다.
+  - 명령: `node node_modules/@dynatrace-oss/dynatrace-managed-mcp-server/...`. 런타임에 `npx`로 내려받지 않고, **의존성으로 버전을 고정해 Docker 이미지에 포함**한다(폐쇄망 대응).
+  - 환경변수: `DT_CONFIG_FILE=config/dt-config.yaml`, `DT_MCP_TOKEN`(설정 파일에서 `${DT_MCP_TOKEN}`으로 참조), `LOG_OUTPUT=stderr-all`, `DT_MCP_RATE_LIMIT_MAX_CALLS=40`, `DT_MCP_RATE_LIMIT_WINDOW_MS=20000`.
+- 시작 시 `listTools()` 결과를 메모리에 두고, 허용 목록(§6.3)과 대조해 **없는 도구가 있으면 `/api/health`에 경고**를 띄운다.
+- 프로세스가 죽으면 지수 백오프로 재시작한다. 재시작 중 들어온 AI 요청은 `mcp_unavailable` 오류로 즉시 끝낸다.
+
+```yaml
+# config/dt-config.example.yaml (MCP 서버용)
+- alias: prod
+  apiEndpointUrl: https://managed.example.com/     # 클러스터 기본 URL만. /e/{environmentId}는 MCP 서버가 붙인다 ✅ (2.0.0 changelog)
+  environmentId: abcd-1234
+  apiToken: ${DT_MCP_TOKEN}
+  # httpsProxyUrl: http://proxy:8080
+```
+MCP 서버는 의존성 `@dynatrace-oss/dynatrace-managed-mcp-server@2.0.0`으로 고정한다(2.0.0부터 설정 파일의 `${VAR}`가 비어 있으면 시작하지 않는다).
+
+### 6.3 도구 허용 목록 (`ai/tools/registry.ts`)
+기능별로 필요한 도구만 노출해 도구 정의 토큰을 줄이고 엉뚱한 조회를 막는다(이름 앞의 `dynatrace_managed_`는 생략).
+
+| 도구 | 문제 분석 (Step 1) | 노드 분석 (Step 2) | Security (Step 3) |
+|---|:-:|:-:|:-:|
+| `get_problem_details`, `list_problems` | ✔ | ✔ | |
+| `get_entity_details`, `get_entity_relationships`, `discover_entities` | ✔ | ✔ | ✔ |
+| `query_metrics_data`, `get_metric_details` | ✔ | ✔ | |
+| `list_available_metrics` | ✔ (이름 확인용) | ✔ | |
+| `list_events`, `get_event_details` | ✔ | ✔ | |
+| `query_logs` | ✔ | ✔ | ✔ |
+| `list_security_problems`, `get_security_problem_details` | | | ✔ |
+| `list_slos`, `get_slo_details` | (선택) | | |
+| `list_entity_types`, `get_entity_type_details`, `get_environments_info` | ✗ | ✗ | ✗ |
+
+직접 만드는 도구(MCP에 없는 것):
+| 도구 | 용도 | 단계 |
+|---|---|---|
+| `get_blast_graph` | BFF가 조립한 의존 그래프(§5.5)를 그대로 넘김. Claude가 관계를 하나씩 다시 탐색하지 않게 함 | Step 1 |
+| `usql_query` | RUM 세션과 사용자 행동 조회 | Step 2 🔍 |
+
+### 6.4 실행 루프 (`ai/loop.ts`)
+SDK의 Tool Runner 대신 **스트리밍 수동 루프**를 쓴다. 다음 제어가 필요하기 때문이다.
+- 도구 호출마다 SSE `tool` 이벤트를 보낸다.
+- 결과를 축약하고 마스킹한다.
+- 호출 수와 비용 상한을 둔다.
+- 중단(abort)을 처리한다.
+
+MCP 도구 정의는 `listTools()`의 `inputSchema`를 그대로 Claude 도구 정의로 옮긴다. 실행은 `mcp.callTool()`로 한다.
+
+```ts
+// 요지 — 실제 구현은 SDK 문서(typescript/claude-api/tool-use.md, Streaming Manual Loop)를 따른다
+for (let turn = 0; turn < LIMITS.maxTurns; turn++) {
+  const stream = anthropic.beta.messages.stream({
+    model, max_tokens: 64000, output_config: { effort },
+    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+    system: [{ type: "text", text: PLAYBOOK, cache_control: { type: "ephemeral" } }],
+    tools: toolDefs,            // 마지막 도구에 cache_control
+    messages,
+  }, { signal: abort.signal });
+  stream.on("text", (delta) => sse("text", { delta }));
+  const msg = await stream.finalMessage();
+  usage.add(msg.usage);
+  messages.push({ role: "assistant", content: msg.content });   // content 전체를 그대로 보존 (thinking 블록 포함)
+
+  if (msg.stop_reason === "refusal") { sse("error", { code: "refusal" }); break; }
+  if (msg.stop_reason !== "tool_use") break;
+
+  const calls = msg.content.filter((b) => b.type === "tool_use");
+  const results = await Promise.all(calls.map((c) => runTool(c)));  // 병렬 실행, 결과는 한 user 메시지로
+  messages.push({ role: "user", content: results });
+  guard.check(usage, toolCallCount);                                  // 초과하면 마지막 요약 턴을 요청하고 종료
+}
+```
+
+규칙:
+- `assistant` 메시지는 **응답의 `content` 전체를 수정 없이** 이력에 넣는다. thinking 블록을 지우거나 고치면 다음 턴에서 오류가 날 수 있다.
+- 한 턴의 모든 `tool_result`는 **하나의 user 메시지**로 보낸다. 실패한 도구는 `is_error: true`로 결과를 보내고, 빠뜨리지 않는다.
+- 도구 입력은 `zod`나 JSON Schema로 검증한 뒤 실행한다. `from`/`to`가 24시간을 넘으면 거부하고 오류로 알린다(플레이북과 같은 규칙).
+- **상한 (`guard.ts`, 설정 가능):** 분석 한 건당 도구 호출 25회, 턴 12회, 입력 토큰 40만. 사용자 하루 20건, 월 비용 US$50. 초과가 임박하면 "지금까지 근거로 결론을 내라"는 시스템 메시지를 덧붙여 마지막 턴을 돌린다.
+
+### 6.5 도구 결과 가공 (`ai/tools/shape.ts`)
+| 도구 | 가공 |
+|---|---|
+| `query_metrics_data` | 시계열 점이 120개를 넘으면 다운샘플한다. 각 시리즈에 min/avg/max/last 요약을 붙인다. |
+| `query_logs` | 최대 50줄, 한 줄 500자로 자른다. 같은 메시지 패턴은 묶어서 횟수로 표시한다. |
+| `discover_entities` | `entityId`, `displayName`, `type`, 태그만 남긴다. 최대 100개. |
+| 공통 | 결과가 40KB를 넘으면 잘라내고 `"[truncated: N bytes omitted]"`를 붙인다. IPv4, 이메일, URL 쿼리 문자열은 마스킹한다(`shared/mask.ts`). |
+
+### 6.6 Managed 플레이북 (`ai/prompts/playbook.ts`) — 초안
+원본 `problemAnalysis.ts`의 지시문은 DQL 문법과 Grail 필드를 다루므로 쓰지 않는다. 다음 골격으로 새로 쓴다. 실제 문장은 Step 1에서 실측 결과를 보며 다듬는다.
+
+```
+You analyze Dynatrace Managed problems for an SRE team. You have read-only tools that call the
+Dynatrace Managed Environment API v2 (problems, entities, metrics, events, logs). There is no DQL.
+
+How to investigate
+1. Start from get_blast_graph and get_problem_details. Davis's root cause, evidence and affected
+   entities are the backbone; confirm or question them with data, do not restate them.
+2. Query narrow windows: the problem's start minus 30 minutes to its end (or now). Never more than 24h.
+3. Metrics use metric selectors, e.g. builtin:service.response.time:percentile(95),
+   builtin:service.errors.total.rate, builtin:host.cpu.usage, and entity selectors such as
+   type(SERVICE),entityId("SERVICE-…"). If a metric returns no data, check its key with
+   list_available_metrics before treating the absence as evidence.
+4. Compare with a baseline: the same window one day and one week earlier.
+5. Look for change events (deployments, configuration changes) near the start with list_events.
+6. Read logs only for the root-cause entity and only for error-level lines.
+
+How to answer
+- Sections: 결론 / 근거 / 영향 범위 / 권장 조치 / 확인하지 못한 것.
+- Every claim cites the tool result it came from. Say plainly when data is missing.
+- Times in {timeZone} with the zone label; tool results are UTC.
+- Answer in {language}.
+```
+- `{language}`, `{timeZone}`, 문제 ID처럼 바뀌는 값은 **시스템 프롬프트가 아니라 첫 user 메시지**에 넣어 캐시를 유지한다.
+- 원본 notes에서 Managed에도 통하는 함정(잘림, 단위, "0건 = 이름 오류일 수 있음")은 옮겨 쓴다.
+
+### 6.7 대화 저장 (`store/db.ts`)
+```sql
+CREATE TABLE conversations (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL,            -- 'problem' | 'node' | 'security'
+  subject TEXT NOT NULL,                              -- problemId 등
+  user TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  messages_json TEXT NOT NULL                         -- Anthropic messages 배열 원형
+);
+CREATE TABLE ai_usage (
+  id INTEGER PRIMARY KEY, conversation_id TEXT, user TEXT, at TEXT NOT NULL,
+  model TEXT, input_tokens INT, cache_read_tokens INT, cache_write_tokens INT, output_tokens INT,
+  tool_calls INT, cost_usd REAL
+);
+```
+- 같은 문제에 대한 최근 대화(24시간 이내)가 있으면 패널을 열 때 기록을 보여 주고, "다시 분석"을 눌러야 새로 분석한다. 비용을 아끼기 위해서다.
+- `user`는 리버스 프록시가 넘겨 주는 헤더(`X-Forwarded-User` 등)를 쓰고, 없으면 `anonymous`로 둔다.
+
+### 6.8 비용 추정 (Opus 5.5: 입력 $4, 출력 $20, 캐시 읽기 $0.20, 각각 100만 토큰당)
+| 시나리오 | 가정 | 1건 비용 |
+|---|---|---|
+| 문제 분석 | 8턴, 누적 입력 30만(캐시 읽기 60%), 출력 1만 | 약 $0.5~0.8 |
+| 이어 묻기 1회 | 2턴, 입력 8만(대부분 캐시), 출력 2천 | 약 $0.1 |
+
+🔍 실제 문제 10건으로 측정해 §6.4의 상한을 조정한다. effort를 `medium`으로 낮췄을 때 품질이 유지되는지도 비교한다.
+
+---
+
+## 7. 화면 (Step 1: Blast radius)
+
+### 7.1 원본과의 차이
+| 영역 | 원본 | managed |
+|---|---|---|
+| 상단 필터 | SegmentSelector, TimeframeSelector, 태그 | **MZ Select**, TimeframeSelector 🔍, 태그 |
+| Problem 추이 | ProblemTrend | 그대로 (목록 데이터로 계산) |
+| 문제 목록 | 검색, 상태, 범주, 자동 새로 고침 | 그대로 |
+| 영향 그래프 | BlastRadiusGraph | 그대로 (데이터 형태만 `BlastGraph`로 맞춤) |
+| 요약 | 영향 사용자, Davis 분석, Analyze problem(Assist), SRE agent | 영향 사용자, Davis 분석, **"Claude로 분석"** → AiPanel |
+| 노드 클릭 | SaaS 앱 화면 | 클래식 UI 딥링크 |
+
+### 7.2 AiPanel
+- Strato `Sheet` 안에 `Markdown`으로 답변을 스트리밍한다. 위쪽에는 도구 호출 진행 목록을 접을 수 있게 둔다.
+- 답변 언어(한국어/English) 선택은 원본 `ANSWER_LANGUAGES`를 재사용한다.
+- 아래쪽에 이어 묻기 입력창, "중단", "다시 분석" 버튼을 둔다.
+- 사용량 배지(이번 건 비용, 오늘 사용량)를 표시한다.
+- AI가 비활성이면(키 없음, 한도 초과) 버튼을 끄고 이유를 툴팁으로 보여 준다.
+
+### 7.3 재사용 대상 (원본 → managed)
+| 원본 파일 | 처리 |
+|---|---|
+| `components/BlastRadiusGraph.tsx` | 그대로 가져와 데이터 타입만 맞춤. `buildBlastLayout`은 `shared/`로 이동 |
+| `components/ProblemTrend.tsx`, `RefreshControl.tsx`, `TagControl.tsx`, `StatusMark` | 그대로 |
+| `hooks/useAutoRefresh.ts` | 그대로 |
+| `problemAnalysis.ts` | 타입과 origin 판정만 `shared/problem.ts`로. DQL과 프롬프트 부분은 버림 |
+| `assistPrompt.ts` | 언어·시간대 유틸과 `agentVerdict` 마스킹만 가져감 |
+| `hooks/useBlastRadiusData.ts` | 버림. BFF `/api/blast/*` 호출로 대체 |
+| `pages/BlastRadius.tsx` | 워크플로 관련 부분(AgentButton, BlockNotice, AutoAnalysisSheet)을 걷어내고 데이터 계층을 교체 |
+| `theme/colors.ts`, `dashboard.css`(관련 부분) | 그대로 |
+
+### 7.4 `/api/health` 판정
+| 항목 | 검사 |
+|---|---|
+| managed | `GET /api/v2/problems?pageSize=1` 성공 여부, 응답 시간 |
+| mcp | 자식 프로세스 생존, 허용 목록의 도구가 모두 있는지 |
+| anthropic | 키가 설정됐는지(호출하지는 않음), 최근 호출 오류 |
+| usage | 이번 달 비용과 한도 |
+
+---
+
+## 8. 보안
+1. **비밀:** `ANTHROPIC_API_KEY`, `DT_API_TOKEN`, `DT_MCP_TOKEN`은 환경변수로만 받는다. VM에서는 **Secret Manager**에 두고, systemd 시작 스크립트가 VM 서비스 계정으로 읽어 환경변수로 넘긴다. 로그, 응답, 오류 메시지에 남기지 않는다. 로거에 redact 규칙을 둔다.
+2. **접근 제어:** BFF 자체에는 로그인 기능을 두지 않고 **GCP IAP**(HTTPS Load Balancer + Identity-Aware Proxy) 뒤에 둔다(§14).
+   - BFF는 `x-goog-iap-jwt-assertion` JWT를 Google 공개키로 **검증**하고(`aud` = `/projects/{번호}/global/backendServices/{id}`), 그 안의 `email`을 사용자로 쓴다. 검증에 실패하면 401을 돌려준다.
+   - 로컬 개발에서는 `auth.mode: none`으로 끄고 사용자를 `dev`로 둔다.
+   - `BIND_HOST` 기본값은 `127.0.0.1`이다. VM에서는 내부 IP에만 바인딩하고, 방화벽으로 LB 헬스체크와 IAP 대역(`35.191.0.0/16`, `130.211.0.0/22`)만 허용한다.
+3. **데이터 반출:** Claude로 나가는 데이터는 문제 정보, 엔티티 이름, 축약한 지표와 로그다. 마스킹을 적용하고, 설정 `ai.enabled: false`로 AI 전체를 끌 수 있게 한다.
+4. **최소 권한:** 두 토큰 모두 읽기 스코프만 준다(§5.4).
+5. **도구 안전:** MCP 도구는 모두 읽기 전용이다 ✅. 입력 검증과 시간 범위 상한, 호출 수 상한을 둔다.
+6. **비용:** 사용자별·월별 한도를 두고(§6.4), 한도에 이르면 AI만 끄고 화면은 계속 동작하게 한다.
+
+---
+
+## 9. 설정
+
+```yaml
+# config/app.yaml
+server:
+  bindHost: 127.0.0.1
+  port: 8080
+auth:
+  mode: none            # none | iap
+  # iapAudience: /projects/123456789/global/backendServices/987654321
+managed:
+  name: "Prod (Managed)"
+  apiBase: https://managed.example.com/e/abcd-1234      # /api/v2 는 코드가 붙임
+  uiBase:  https://managed.example.com/e/abcd-1234      # 딥링크용
+  # httpsProxy: http://proxy:8080
+  caps: { problems: 500, entitiesPerRing: 40, graphDepth: 4 }
+ai:
+  enabled: true
+  model: claude-opus-5-5
+  effort: { analysis: high, followUp: medium }
+  limits: { toolCallsPerRun: 25, turnsPerRun: 12, inputTokensPerRun: 400000, runsPerUserPerDay: 20, monthlyUsd: 50 }
+  mcp:
+    configFile: config/dt-config.yaml
+    rateLimit: { maxCalls: 40, windowMs: 20000 }
+```
+| 환경변수 | 용도 |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude 호출 |
+| `DT_API_TOKEN` | 화면용 Managed API |
+| `DT_MCP_TOKEN` | MCP 서버용 Managed API |
+| `APP_CONFIG` | 설정 파일 경로 (기본 `config/app.yaml`) |
+| `HTTPS_PROXY` | 외부 호출 프록시 (선택) |
+
+---
+
+## 10. 작업 목록과 완료 조건
+
+### Step 0 — 골격 (예상 3~4일)
+| # | 작업 | 완료 조건 |
+|---|---|---|
+| 0-1 | npm workspaces, TS 설정, ESLint(원본 규칙 이식), 빌드 스크립트 | `npm run build`, `npm run lint` 통과 |
+| 0-2 | **Strato 단독 렌더링 PoC:** Vite에서 `AppRoot`, `Flex`, `DataTable`, `Sheet`, `Markdown`, `TimeframeSelector`, 차트 하나를 렌더링 | 라이트·다크 테마 모두 정상. 안 되면 대체 UI 라이브러리 결정 (**게이트**) |
+| 0-3 | Fastify BFF: config 로딩, static 서빙, `/api/health`, `/api/config` | 웹 화면이 BFF에서 열림 |
+| 0-4 | `dt/client.ts` 초안과 `/api/zones` | 대상 클러스터에서 MZ 목록 조회 성공 |
+| 0-5 | MCP 자식 프로세스 연결, `listTools()`, 허용 목록 대조 | `/api/health`의 mcp가 ok. 18개 도구 목록 확인 |
+| 0-6 | Claude 연결 확인: MCP 도구 1~2개로 "열린 문제 3개 요약" 스모크 테스트 (CLI 스크립트) | 도구 호출과 스트리밍 응답 확인, usage 기록 |
+| 0-7 | 메트릭 키 존재 확인 스크립트 (§5.2 표 → `list_available_metrics`) | 🔍 항목이 확정·대체됨 |
+| 0-8 | Dockerfile (MCP 패키지 포함, 비루트 실행) | 컨테이너로 실행해 0-3~0-5 재현 |
+| 0-9 | 개발 환경: Claude Code `.mcp.json`에 managed MCP 등록 | 개발 중 Claude Code에서 Managed 데이터 조회 가능 |
+
+### Step 1 — Blast radius + Claude 문제 분석 (예상 7~10일)
+| # | 작업 | 완료 조건 |
+|---|---|---|
+| 1-1 | `dt/problems.ts`, `dt/entities.ts`(관계, 페이지네이션, 캐시) | 단위 테스트(녹화한 응답 fixture) |
+| 1-2 | `domain/blastRadius.ts`: 목록, 상세, 그래프 조립 (§5.5) | 실제 문제 10건에서 그래프 생성. 문제당 API 20회 이하 |
+| 1-3 | `/api/blast/*` 라우트와 응답 스키마 | 계약 타입(`shared/api-types.ts`)과 일치 |
+| 1-4 | 웹: BlastRadius 페이지 이식 (목록, 추이, 그래프, 요약, MZ와 태그 필터, 자동 새로 고침) | 원본과 같은 문제에 대해 같은 구성으로 보임 (수동 비교) |
+| 1-5 | 딥링크 (§5.3) | 노드와 문제 클릭 시 클래식 UI가 해당 화면으로 열림 |
+| 1-6 | `ai/loop.ts`, `ai/tools/*`, `get_blast_graph` 도구, 결과 가공, 마스킹 | 단위 테스트: 잘림, 마스킹, 오류 결과, 상한 동작 |
+| 1-7 | 플레이북 v1과 문제 분석 첫 메시지 | — |
+| 1-8 | `/api/ai/*` SSE, 대화 저장, 사용량 기록, 중단 | 브라우저에서 스트리밍, 중단, 이어 묻기 동작 |
+| 1-9 | AiPanel UI | 도구 진행 상황, 답변, 이어 묻기, 사용량 표시 |
+| 1-10 | **품질·비용 평가:** 실제 문제 10건(root 5, self 3, events 2)을 분석하고 기록 | 결론이 Davis 근본 원인과 맞는지, 근거 인용이 있는지, 건당 비용과 시간 표. 이를 바탕으로 플레이북 v2와 상한을 조정 |
+| 1-11 | `docs/managed-api-notes.md` 초판 | 실측에서 발견한 함정 기록 |
+
+**Step 1 전체 완료 조건:** 대상 Managed 환경에서 Docker 컨테이너 하나로 Blast radius가 동작하고, 문제 분석 10건 평가표가 나왔으며, 건당 평균 비용이 $1 이하일 것.
+
+---
+
+## 11. Step 2 · 3 개요 (다음 설계 범위)
+- **Step 2 Topology:** 트래픽 맵(애플리케이션 → 서비스 → 워크로드/프로세스 그룹 → 호스트), Infra 맵, 서비스 흐름.
+  - edge별 트래픽량은 Managed API로 얻기 어려우므로, 호출되는 쪽 서비스의 요청 수로 표시하거나 생략한다. 🔍
+  - NodeAnalyze는 근거 수집을 metrics와 MCP로 다시 쓰고, 트레이스 근거는 제외한다. 이어 묻기에는 MCP 도구를 쓴다.
+  - forecast(Davis Analyzer)는 제외한다.
+- **Step 3 Security:** 원본은 Grail 로그를 대량 스캔하고 DQL `parse`로 웹, Windows, Linux 인증 로그를 분석한다. Managed의 `logs/search`와 `aggregate`로 같은 수준이 가능한지 **별도 타당성 PoC가 먼저 필요하다**. 가능하면 BFF에서 원문 줄을 파싱하는 구조로 간다.
+  - 트리아지 상태와 이력은 SQLite로 옮긴다.
+  - S/W 수명주기는 BFF 주간 작업(endoflife.date)과 번들된 표를 함께 쓴다.
+
+---
+
+## 12. 리스크와 PoC 검증 목록
+| # | 항목 | 확인 방법 | 실패 시 대안 |
+|---|---|---|---|
+| R1 | Strato가 AppEngine 밖에서 렌더링되는가 | 0-2 | 테마 Provider 직접 주입. 그래도 안 되면 다른 UI 라이브러리로 교체 (화면 작업량 증가) |
+| R2 | 엔티티 관계 이름과 방향 (`calls`, `runsOn`, `runsOnHost`) | 0-7, 1-2 | `entityTypes/{type}` 문서 기준으로 보정 |
+| R3 | 관계 BFS의 API 호출량과 rate limit | 1-2 측정 | 엔티티 전체 목록을 주기적으로 캐시(스냅샷)해 BFS를 메모리에서 수행 |
+| R4 | MCP 서버의 안정성 (커뮤니티 지원) | 0-5, 1-10 | 같은 이름의 도구를 `dt/` 위에 직접 구현해 교체 |
+| R5 | 도구 결과로 토큰이 과다 사용됨 | 1-10 | 결과 가공 강화, effort 조정, 도구 축소 |
+| R6 | 딥링크 경로가 대상 버전에서 열리는가 | 1-5 | 엔티티 공통 경로로 통일 |
+| R7 | BFF에서 `api.anthropic.com`으로 나가는 경로 | 0-6 | 프록시 설정. 불가하면 AI 비활성으로 출시 |
+| R8 | Log Monitoring classic 사용 여부 | 0-5 (`query_logs` 호출) | 로그 근거 제외. Step 3 범위 재검토 |
+
+---
+
+## 13. 결정 사항 (2026-12-23)
+| # | 항목 | 결정 |
+|---|---|---|
+| 1 | 대상 클러스터 | Dynatrace Managed **1.352.107.20261214-030121**, GCP에 구축. API 토큰 2개(화면용, MCP용) 발급 가능 |
+| 2 | BFF 위치 | **GCP VM 1대**. 접속은 **GCP IAP** (§8, §14) |
+| 3 | AI 비용 한도 | 월 US$50, 1인 하루 20건 (§6.4 기본값 그대로) |
+| 4 | 저장소 | GitHub `sacredna-dynatrace/ops-navigator-managed` (**private**). 원본 이력을 가져오고 원본은 `upstream` remote(푸시 차단)로 연결 |
+
+## 14. GCP 배치 (Step 0 범위 밖, 절차만)
+```
+사용자 ──HTTPS──> External HTTPS LB ──(IAP: Google 로그인)──> VM:8080 (내부 IP)
+                                                              ├─> Managed 클러스터 (같은 VPC, 내부 IP 권장)
+                                                              └─> Cloud NAT ──> api.anthropic.com
+```
+1. **VM:** e2-standard-2, Debian 12, Node 24 또는 Docker. 외부 IP 없음. Managed 클러스터와 같은 VPC/서브넷을 권장한다.
+2. **Secret Manager:** `ops-nav-anthropic-key`, `ops-nav-dt-api-token`, `ops-nav-dt-mcp-token`. VM 서비스 계정에 `roles/secretmanager.secretAccessor`를 준다.
+3. **Cloud NAT:** VM 서브넷에 붙인다. `api.anthropic.com`(와 endoflife.date)으로 나가는 경로가 된다. 나가는 방화벽을 좁힐 경우 이 둘만 허용한다.
+4. **LB + IAP:** 인스턴스 그룹을 백엔드로 둔 HTTPS LB(관리형 인증서)를 만들고 IAP를 켠다. 접근을 허용할 사용자와 그룹에 `IAP-secured Web App User`를 준다. 헬스체크는 `/api/health/live`.
+5. **방화벽:** `35.191.0.0/16`, `130.211.0.0/22` → tcp:8080만 허용한다.
+6. **설정:** `config/app.yaml`의 `auth.mode: iap`, `auth.iapAudience`를 설정한다.

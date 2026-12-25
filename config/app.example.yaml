@@ -1,0 +1,36 @@
+# Copy to config/app.yaml. config/*.yaml is git-ignored (only *.example.yaml is committed).
+server:
+  bindHost: 127.0.0.1        # on the GCP VM: the VM's internal IP (or 0.0.0.0 behind the firewall rules in docs/design.md §14)
+  port: 8080
+auth:
+  mode: none                 # none (local development) | iap (GCP Identity-Aware Proxy)
+  # iapAudience: /projects/123456789/global/backendServices/987654321
+managed:
+  name: "Prod (Managed)"
+  # Environment base: https://{cluster}/e/{environmentId}. The BFF appends /api/v2/...
+  apiBase: https://managed.example.com/e/00000000-0000-0000-0000-000000000000
+  # Base for links into the Dynatrace UI; usually the same as apiBase.
+  uiBase: https://managed.example.com/e/00000000-0000-0000-0000-000000000000
+  concurrency: 6
+  timeoutMs: 30000
+  caps:
+    problems: 500
+    entitiesPerRing: 40
+    graphDepth: 4
+ai:
+  enabled: true
+  model: claude-opus-5-5
+  effort:
+    analysis: high
+    followUp: medium
+  limits:
+    toolCallsPerRun: 25
+    turnsPerRun: 12
+    inputTokensPerRun: 400000
+    runsPerUserPerDay: 20
+    monthlyUsd: 50
+  mcp:
+    configFile: config/dt-config.yaml
+    rateLimit:
+      maxCalls: 40
+      windowMs: 20000

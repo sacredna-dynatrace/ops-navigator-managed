@@ -1,0 +1,8 @@
+# Copy to config/dt-config.yaml. Read by the Dynatrace Managed MCP server (DT_CONFIG_FILE).
+# apiEndpointUrl is the cluster base URL only: the MCP server appends /e/{environmentId} itself.
+- apiEndpointUrl: https://managed.example.com/
+  environmentId: 00000000-0000-0000-0000-000000000000
+  alias: prod
+  # Injected from the environment at runtime; the server will not start if DT_MCP_TOKEN is unset.
+  apiToken: ${DT_MCP_TOKEN}
+  # httpsProxyUrl: http://proxy.company.com:8080

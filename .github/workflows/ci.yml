@@ -1,7 +1,7 @@
 name: CI
 
-# Lint and build on every push and pull request - AGENTS.md requires both to pass.
-# No deploy step: deploying needs tenant credentials, which stay out of this repository.
+# Typecheck, lint, test and build on every push to main and every pull request (AGENTS.md).
+# No deploy and no live checks: those need Managed and Anthropic credentials, which stay out of this repository.
 on:
   push:
     branches: [main]
@@ -14,9 +14,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 26
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-fund --no-audit
+      - run: npm run typecheck
       - run: npm run lint
-      - run: npx tsc --noEmit -p ui/tsconfig.json
+      - run: npm test
       - run: npm run build
