@@ -2,7 +2,7 @@
 
 - 작성일: 2026-12-23
 - 원본: `C:\tools\custom_apps\ops-navigator` (Dynatrace SaaS AppEngine 앱, app.version 1.0.139)
-- 상태: 승인됨 (2026-12-23). Step 0 진행 중. ✅ 표시는 원본 코드나 공식 문서로 확인한 사실, 🔍 표시는 PoC에서 실측으로 확정할 항목이다.
+- 상태: 승인됨 (2026-12-23). Step 0 완료, Step 1 진행 중 (2026-12-25). ✅ 표시는 원본 코드나 공식 문서로 확인한 사실, 🔍 표시는 PoC에서 실측으로 확정할 항목이다.
 
 ---
 
@@ -141,25 +141,26 @@ ops-navigator-managed/
 | GET | `/api/health/live` | 프로세스 생존만 확인 (LB 헬스체크용, 인증 없음) |
 | GET | `/api/config` | 브라우저에 공개해도 되는 설정만: 환경 이름, 클래식 UI base URL, AI 사용 가능 여부 |
 | GET | `/api/zones` | Management Zone 목록 `{id, name}[]` (원본 세그먼트 선택기 대체). Settings 2.0에서 읽고, 화면은 이름으로 거른다(`mzName("…")`) |
-| GET | `/api/tags?from&to` | 서비스 태그 후보 (원본 `useServiceTagOptions` 대체) |
+| GET | `/api/tags` | 서비스 태그 후보 (원본 `useServiceTagOptions` 대체) |
 
 ### 4.2 Blast radius
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/api/blast/problems?from&to&zone&tags&status` | 문제 목록 (`AnalysisProblem[]`)과 잘림 여부 |
 | GET | `/api/blast/problems/:problemId` | 문제 상세: 설명, evidence, 영향 사용자 수, 댓글 |
-| GET | `/api/blast/problems/:problemId/graph?from&to` | 근본 원인 중심 의존 그래프 (`BlastGraph`) |
+| GET | `/api/blast/problems/:problemId/graph` | 근본 원인 중심 의존 그래프 (`BlastGraph`) |
 
 ```ts
 // shared/src/api-types.ts (요지)
+// shared/src/blastLayout.ts, api-types.ts
 type BlastGraph = {
-  originKind: "root" | "self" | "events";
-  center: string;                                  // entityId
-  nodes: { id: string; name: string; type: EntityKind; ring: number; affected: boolean; link: string | null }[];
-  edges: { from: string; to: string; kind: "calls" | "runsOn" }[];
+  direction: "callers" | "callees";                // callees: 중심이 웹·모바일 앱일 때
+  nodes: { id: string; name: string; kind: "root" | "service" | "frontend" | "entity"; ring: number; parent: string | null;
+           affected: boolean; relation: "calls" | "runs on" | "affected" | "event"; link: string | null }[];
+  hidden: number[];                                 // 고리마다 다 그리지 못한 노드 수
+  shared: { id: string; name: string; callers: number }[];
   truncated: { kind: string; count: number; cap: number }[];
 };
-type EntityKind = "SERVICE" | "APPLICATION" | "PROCESS_GROUP" | "HOST" | "CLOUD_APPLICATION" | "OTHER";
 ```
 
 ### 4.3 AI (SSE)
@@ -258,16 +259,19 @@ Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계
 - 필요한 토큰 스코프(Step 0·1): `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport`. 이 중 `DataExport`는 MCP의 `get_environments_info`가 요구한다(이슈 #68).
   - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`, `settings.read`(Management Zone 목록, Settings 2.0 `builtin:management-zones`)만 준다.
 
-### 5.5 Blast radius 그래프 조립 (`domain/blastRadius.ts`)
-원본은 `smartscapeEdges`와 `dt.entity.service`의 `called_by`를 썼다. Managed에서는 다음 순서로 조립한다.
-1. 문제 상세에서 `rootCauseEntity`, `affectedEntities`, `impactedEntities`를 얻는다.
-2. origin을 판정한다(원본 로직 재사용): 근본 원인이 있으면 `root`, 없고 영향 엔티티가 하나면 `self`, 여러 개면 `events`. `events`면 의존 관계를 펼치지 않는다.
-3. 중심 엔티티부터 **역방향 `calls` 관계로 BFS**한다(나를 호출하는 서비스와 애플리케이션). 최대 깊이 4, 고리당 최대 노드 40개로 제한한다.
-4. 중심이 PROCESS_GROUP이나 HOST면 `runs` 관계로 그 위에서 도는 서비스를 먼저 찾은 뒤 3을 진행한다.
-5. 엔티티 이름은 `entitySelector=entityId(...)`로 최대 100개씩 묶어서 조회한다(캐시 사용).
-6. 영향 엔티티 집합에 들어 있으면 `affected=true`(원본의 빨간 노드)로 표시한다.
+### 5.5 Blast radius 그래프 조립 (`domain/blastRadius.ts`, `shared/src/blastLayout.ts`)
+문제마다 관계를 따라가며 호출하지 않는다. 서비스 전체와 그 관계를 **한 번에 읽어 5분간 캐시**하고(`dt/topology.ts`), 그래프는 메모리에서 조립한다.
+1. 문제 상세에서 `rootCauseEntity`와 `affectedEntities`를 얻는다.
+2. origin을 판정한다: 근본 원인이 있으면 `root`, 없고 영향 엔티티가 하나면 `self`, 여러 개면 `events`. `events`면 의존 관계를 펼치지 않는다.
+3. 중심의 종류에 따라 첫 고리를 정한다.
+   - 서비스: 이 서비스를 **호출하는** 서비스.
+   - 호스트, 프로세스, 쿠버네티스 워크로드·네임스페이스·클러스터: 여기서 **실행되는** 서비스.
+   - 웹·모바일 앱: 앱이 **호출하는** 서비스. 앱을 호출하는 쪽은 없으므로 방향을 반대로 잡는다. 고리는 3개까지다.
+4. 앱이 중심이 아니면 고리를 하나 더 넓히고(호출하는 쪽), 가장 바깥에 이 서비스들을 호출하는 앱을 둔다.
+5. 고리 하나에 노드는 14개까지 그리고, 나머지는 "+N more"로 알린다. Davis가 지목한 노드를 먼저 그린다.
+6. 영향 엔티티 집합에 들어 있으면 `affected=true`(빨간 노드)로 표시한다.
 
-API 호출 예산: 문제 하나당 Managed API 호출 **20회 이하**를 목표로 한다. 🔍 실제 문제 10건으로 측정한다.
+관계는 최근 7일을 읽고, 더 오래된 문제는 30일, 90일, 365일로 넓힌다. API 호출은 캐시가 비었을 때 문제 하나당 5회다(목표 20회 이하).
 
 ---
 
@@ -495,7 +499,7 @@ managed:
   apiBase: https://managed.example.com/e/abcd-1234      # /api/v2 는 코드가 붙임
   uiBase:  https://managed.example.com/e/abcd-1234      # 딥링크용
   # httpsProxy: http://proxy:8080
-  caps: { problems: 500, entitiesPerRing: 40, graphDepth: 4 }
+  caps: { problems: 500 }
 ai:
   enabled: true
   model: claude-opus-5-5
@@ -565,7 +569,7 @@ ai:
 |---|---|---|---|
 | R1 | Strato가 AppEngine 밖에서 렌더링되는가 | 0-2 | 테마 Provider 직접 주입. 그래도 안 되면 다른 UI 라이브러리로 교체 (화면 작업량 증가) |
 | R2 | 엔티티 관계 이름과 방향 (`calls`, `runsOn`, `runsOnHost`) | 0-7, 1-2 | `entityTypes/{type}` 문서 기준으로 보정 |
-| R3 | 관계 BFS의 API 호출량과 rate limit | 1-2 측정 | 엔티티 전체 목록을 주기적으로 캐시(스냅샷)해 BFS를 메모리에서 수행 |
+| R3 | 관계 BFS의 API 호출량과 rate limit | 1-2 측정: ✅ 스냅샷 방식으로 해결 (§5.5) | 엔티티 전체 목록을 주기적으로 캐시(스냅샷)해 BFS를 메모리에서 수행 |
 | R4 | MCP 서버의 안정성 (커뮤니티 지원) | 0-5, 1-10 | 같은 이름의 도구를 `dt/` 위에 직접 구현해 교체 |
 | R5 | 도구 결과로 토큰이 과다 사용됨 | 1-10 | 결과 가공 강화, effort 조정, 도구 축소 |
 | R6 | 딥링크 경로가 대상 버전에서 열리는가 | 1-5 | 엔티티 공통 경로로 통일 |
