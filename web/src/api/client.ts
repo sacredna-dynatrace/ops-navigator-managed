@@ -1,18 +1,47 @@
 /** Calls to the BFF. The browser never talks to Dynatrace or Anthropic directly. */
-import type { BlastGraph, Health, ProblemDetail, ProblemsResponse, PublicConfig, TagsResponse, ZonesResponse } from "@opsnav/shared/api-types";
+import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, ProblemDetail, ProblemsResponse, PublicConfig, TagsResponse, ZonesResponse } from "@opsnav/shared/api-types";
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly conversationId?: string) {
     super(message);
     this.name = "ApiError";
   }
 }
 
+const failure = async (response: Response) => {
+  const body = await response.json().catch(() => ({})) as { message?: string; conversationId?: string };
+  return new ApiError(body.message ?? response.statusText, response.status, body.conversationId);
+};
+
 const getJson = async <T,>(path: string): Promise<T> => {
   const response = await fetch(path, { headers: { Accept: "application/json" } });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError((body as { message?: string }).message ?? response.statusText, response.status);
-  return body as T;
+  if (!response.ok) throw await failure(response);
+  return await response.json() as T;
+};
+
+const post = async (path: string, body: object, accept: string): Promise<Response> => {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: accept }, body: JSON.stringify(body) });
+  if (!response.ok) throw await failure(response);
+  return response;
+};
+
+/** Start a run and hand over its events. EventSource cannot POST, so the stream is read here. */
+const run = async (path: string, body: object, onEvent: (event: AiEvent) => void): Promise<void> => {
+  const response = await post(path, body, "text/event-stream");
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    const messages = buffer.split("\n\n");
+    buffer = messages.pop()!;
+    for (const message of messages) {
+      const data = message.split("\n").find((line) => line.startsWith("data: "));
+      if (data) onEvent(JSON.parse(data.slice(6)) as AiEvent);
+    }
+  }
 };
 
 export const api = {
@@ -28,4 +57,11 @@ export const api = {
   },
   problem: (problemId: string) => getJson<ProblemDetail>(`/api/blast/problems/${encodeURIComponent(problemId)}`),
   blastGraph: (problemId: string) => getJson<BlastGraph>(`/api/blast/problems/${encodeURIComponent(problemId)}/graph`),
+  aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
+  latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),
+  conversation: (id: string) => getJson<AiConversation>(`/api/ai/conversations/${id}`),
+  analyze: (problemId: string, options: { language: AnswerLanguage; timeZone: string }, onEvent: (event: AiEvent) => void) =>
+    run(`/api/ai/problem/${encodeURIComponent(problemId)}`, options, onEvent),
+  ask: (id: string, text: string, onEvent: (event: AiEvent) => void) => run(`/api/ai/conversations/${id}/messages`, { text }, onEvent),
+  cancel: async (id: string) => { await post(`/api/ai/conversations/${id}/cancel`, {}, "application/json"); },
 };

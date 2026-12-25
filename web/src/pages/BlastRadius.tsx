@@ -3,11 +3,13 @@ import type { Timeframe } from "@dynatrace/strato-components/core";
 import { TimeframeSelector, TIMEFRAME_SELECTOR_PRESETS } from "@dynatrace/strato-components/filters";
 import { SearchInput, Select, ToggleButtonGroup } from "@dynatrace/strato-components/forms";
 import { ExternalLinkIcon } from "@dynatrace/strato-icons";
+import { Button } from "@dynatrace/strato-components/buttons";
 import { useSearchParams } from "react-router";
 import type { Truncation } from "@opsnav/shared/api-types";
 import type { EntityRef, Problem } from "@opsnav/shared/problem";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
+import { AiPanel } from "../components/AiPanel";
 import { BlastRadiusGraph } from "../components/BlastRadiusGraph";
 import { ProblemTrend, type TimeRange } from "../components/ProblemTrend";
 import { RefreshControl } from "../components/RefreshControl";
@@ -63,6 +65,9 @@ export const BlastRadius = () => {
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("problem"));
 
   const resolved = useMemo(() => resolveTimeframe(timeframe, refreshedAt), [timeframe, refreshedAt]);
+  /** The problem the analysis panel is open for. Its own state: a refresh may change the selection under it. */
+  const [analyzed, setAnalyzed] = useState<Problem | null>(null);
+  const config = useApi(api.config);
   const zones = useApi(api.zones);
   const tagOptions = useApi(api.tags);
   const request = { ...resolved, zone, tags };
@@ -160,6 +165,7 @@ export const BlastRadius = () => {
             <p>{selected.displayId} · {selected.active ? "Open" : "Closed"} · {formatWhen(selected.start)} · {formatDuration(selected, refreshedAt)}</p>
             <div className="panel-links blast-actions">
               <a href={selected.link} target="_blank" rel="noopener noreferrer">Open {selected.displayId} in Dynatrace <ExternalLinkIcon /></a>
+              <span title={config.data?.aiOffReason ?? undefined}><Button variant="emphasized" size="condensed" disabled={!config.data?.aiEnabled} onClick={() => setAnalyzed(selected)}>Claude로 분석</Button></span>
             </div>
           </div></div>
           {graph.data ? <>
@@ -211,6 +217,7 @@ export const BlastRadius = () => {
         </div> : <div className="path-detail"><p>Problem details appear here.</p></div>}
       </aside>
     </section>
+    {analyzed && <AiPanel key={analyzed.problemId} problem={analyzed} onClose={() => setAnalyzed(null)} />}
   </main>;
 };
 
