@@ -11,7 +11,7 @@ const config = {
   auth: { mode: "none" },
   managed: {
     name: "Test", apiBase: "https://managed.example.com/e/env", concurrency: 2, timeoutMs: 1000,
-    caps: { problems: 10, entitiesPerRing: 10, graphDepth: 2 },
+    caps: { problems: 10 },
   },
   ai: {
     enabled: true, model: "claude-opus-5-5", effort: { analysis: "high", followUp: "medium" },

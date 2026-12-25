@@ -34,3 +34,20 @@
 ## 6. Docker (2026-12-25)
 - 이미지 빌드 후의 `npm prune --omit=dev`는 9분 넘게 끝나지 않았다. 운영용 패키지를 별도 단계에서 설치하도록 바꾼 뒤 빌드가 40초에 끝났다(베이스 이미지를 받아 둔 상태).
 - 컨테이너에서는 `server.bindHost`가 `0.0.0.0`이어야 한다. `127.0.0.1`이면 컨테이너 안의 health check는 통과하지만 밖에서는 접속되지 않는다.
+
+## 7. 문제 API (2026-12-25)
+- `GET /api/v2/problems`에 `fields`를 붙이면 `pageSize`가 **10까지**만 된다(400: "Page size can't be larger than 10 if the fields parameter is set"). 그래서 목록에는 영향 사용자 수와 근거가 없고, 문제 하나를 읽을 때만 나온다.
+- 영향 사용자 수는 `impactAnalysis.impacts[].estimatedAffectedUsers`에 영향 엔티티별로 나온다.
+- Davis 설명문은 `evidenceDetails.details[].data.properties`의 `dt.event.description`에 있다.
+- 없는 Zone이나 태그로 걸러도 오류가 아니라 0건이 온다.
+
+## 8. 엔티티 관계
+- 관계를 포함한 서비스 목록은 `pageSize=500`으로 읽힌다. 최근 7일 서비스는 26개다.
+- 호출: 불리는 쪽의 `toRelationships.calls`에 호출하는 서비스와 웹 앱(`APPLICATION`)이 함께 나온다.
+- 실행 위치: 서비스의 `fromRelationships`에 `runsOn`(PROCESS_GROUP), `runsOnProcessGroupInstance`, `runsOnHost`, `isServiceOf`(CLOUD_APPLICATION)가 있다. 네임스페이스와 클러스터는 `toRelationships.isNamespaceOfService`, `isClusterOfService`에 있다.
+- RUM 애플리케이션은 `My web application` 하나다. 이 앱이 호출하는 서비스는 easyTrade 쪽(`:80` → `BrokerService`, `OrderController` 등)이고, easyTravel 서비스(`easyTravel-Business`, `JourneyService` 등)와는 이어지지 않는다.
+- 최근 30일 문제 33건 모두 그래프가 만들어졌다. 쿠버네티스 문제 5건(`problem-panel`, `dynakube-activegate`)은 그 워크로드에서 실행되는 서비스가 없어 중심만 나온다.
+- 서비스 태그는 0건이다.
+
+## 9. AppEngine 밖의 Strato
+- 시간대와 앱 이름을 `globalThis.dtRuntime`에서 읽는다. 없으면 UTC와 `dt.missing.app.name`을 쓴다. `web/src/runtime.ts`가 브라우저 값으로 채운다.

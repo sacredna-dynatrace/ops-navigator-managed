@@ -30,8 +30,6 @@ const AppYaml = z.object({
     timeoutMs: z.number().int().positive().default(30_000),
     caps: z.object({
       problems: z.number().int().positive().default(500),
-      entitiesPerRing: z.number().int().positive().default(40),
-      graphDepth: z.number().int().positive().default(4),
     }).prefault({}),
   }),
   ai: z.object({

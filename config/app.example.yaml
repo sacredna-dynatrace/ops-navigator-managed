@@ -15,8 +15,6 @@ managed:
   timeoutMs: 30000
   caps:
     problems: 500
-    entitiesPerRing: 40
-    graphDepth: 4
 ai:
   enabled: true
   model: claude-opus-5-5

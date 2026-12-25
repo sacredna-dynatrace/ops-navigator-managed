@@ -14,6 +14,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     css: false,
+    // Transforming Strato takes most of a run; keep the result between runs.
+    fsModuleCache: true,
     // Strato's ESM imports its own .css files; let Vite transform them instead of Node loading them.
     server: { deps: { inline: [/@dynatrace\/strato-/] } },
   },
