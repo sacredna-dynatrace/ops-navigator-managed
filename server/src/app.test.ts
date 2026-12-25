@@ -34,7 +34,7 @@ const app = (overrides: Partial<AppDeps> = {}) =>
     dt: fakeDt({ problems: [] }),
     authenticate: async () => "tester",
     mcpStatus: () => ({ state: "off", detail: "DT_MCP_TOKEN is not set", tools: [], stderr: [] }),
-    claudeReady: false,
+    ai: null,
     webDist: "does-not-exist",
     logger: false,
     ...overrides,

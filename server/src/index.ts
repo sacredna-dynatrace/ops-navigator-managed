@@ -1,12 +1,14 @@
 /**
  * BFF entry point: load configuration, start the MCP server, serve the API and the screens.
  */
-import { loadConfig } from "./config.js";
+import { resolve } from "node:path";
+import { loadConfig, ROOT_DIR } from "./config.js";
 import { buildApp } from "./app.js";
 import { iapAuth, noAuth } from "./auth.js";
 import { DtClient } from "./dt/client.js";
-import { McpManager } from "./ai/mcp.js";
+import { environmentAlias, McpManager } from "./ai/mcp.js";
 import { createClaude } from "./ai/claude.js";
+import { Store } from "./store/db.js";
 
 const config = loadConfig();
 
@@ -20,13 +22,20 @@ const dt = config.secrets.dtApiToken
   : null;
 
 const claude = createClaude(config);
+const store = claude ? new Store(resolve(ROOT_DIR, "data", "ops-navigator.db")) : null;
 
 const app = await buildApp({
   config,
   dt,
   authenticate: config.auth.mode === "iap" ? iapAuth(config.auth.iapAudience!) : noAuth,
   mcpStatus: () => mcp.status(),
-  claudeReady: claude !== null,
+  // The MCP server is created below, with the app's logger.
+  ai: claude && store ? {
+    client: claude,
+    store,
+    alias: environmentAlias(config),
+    mcp: { status: () => mcp.status(), listTools: () => mcp.listTools(), callTool: (name, args, signal) => mcp.callTool(name, args, signal) },
+  } : null,
 });
 
 const mcp = new McpManager(config, {
@@ -45,6 +54,7 @@ await app.listen({ host: config.server.bindHost, port: config.server.port });
 const shutdown = async () => {
   await app.close();
   await mcp.stop();
+  store?.close();
   process.exit(0);
 };
 process.on("SIGINT", () => void shutdown());

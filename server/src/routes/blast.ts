@@ -15,7 +15,8 @@ const ListQuery = z.object({
   tag: z.union([z.string(), z.array(z.string())]).default([]).transform((value) => (Array.isArray(value) ? value : [value])).pipe(z.array(z.string().min(1).max(500)).max(50)),
 });
 /** `7213776638550546727_1797473640000V2`; the first part can be negative. */
-const Params = z.object({ problemId: z.string().regex(/^-?\d+_\d+V2$/) });
+export const ProblemId = z.string().regex(/^-?\d+_\d+V2$/);
+const Params = z.object({ problemId: ProblemId });
 
 export const blastRoutes = (app: FastifyInstance, blast: BlastRadius | null) => {
   /** 503 without a token, 400 for bad input, 404 for a problem the cluster does not have. */
