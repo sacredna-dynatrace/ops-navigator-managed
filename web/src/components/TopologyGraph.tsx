@@ -1,39 +1,8 @@
-import { nameInside } from "./blockText";
 import React, { useMemo } from "react";
+import { compareValue, formatEdgeValue, formatNodeValue, formatNumber, isMeasured, type TrafficEdge, type TrafficKind, type TrafficNode } from "@opsnav/shared/trafficMap";
+import { nameInside } from "../lib/blockText";
 import { ACTIVE, GRID, PROCESS_GROUP, STATUS, SURFACE, TIER as TIER_COLORS, VIRTUAL } from "../theme/colors";
 import { StatusIcon, StatusMark } from "./StatusMark";
-
-export type TopologyNode = {
-  id: string;
-  name: string;
-  kind: "rum" | "service" | "paas" | "infrastructure";
-  subtitle: string;
-  /** Metric value for the selected timeframe. Its meaning depends on `unit`. */
-  value: number;
-  /** Unit shown next to `value` - request rates and host link utilization are not comparable. */
-  unit: string;
-  /**
-   * Dynatrace entity id, when the node id is not built from one. Pod nodes are keyed by pod name,
-   * because their metrics are, so without this they could never match the alert map.
-   */
-  entityId?: string;
-  /** Further classic ids the node stands for: a workload's `CLOUD_APPLICATION-…`, which its problems name. */
-  entityIds?: string[];
-  /** Open problems affecting this entity, for the "Problems first" ordering. */
-  problems?: number;
-  /** `k8s.workload.name` of a pod, which is what the map groups pods by. */
-  workload?: string;
-  /** Namespace of a pod or workload, for matching traffic whose cluster name differs. */
-  namespace?: string;
-  /** Set on a workload node only: the pod node ids it stands for. */
-  members?: string[];
-  /** Set on a process-group node only: its processes, which exist on the map only through it. */
-  processes?: { id: string; classicId: string; name: string; host: string; hostId: string; problems: number }[];
-  /** A stand-in rather than an entity - the external callers of entry services without RUM. */
-  virtual?: boolean;
-  /** A host's OneAgent mode: INFRASTRUCTURE creates no services, so no traffic path reaches the host. */
-  monitoringMode?: string;
-};
 
 /**
  * How each column picks its top entities. `value` means something different per column - req/min
@@ -42,34 +11,9 @@ export type TopologyNode = {
  */
 export type TopologySort = "value" | "entry" | "problems" | "connections" | "name";
 
-export type TopologyEdge = {
-  id: string;
-  source: string;
-  target: string;
-  /** Rate per minute. What is being counted depends on the unit below. */
-  value: number;
-  /** e.g. "calls/min" for span-derived calls, "traces/min" for RUM correlation. */
-  unit: string;
-  /**
-   * `call` is one tier invoking another and is drawn with an arrowhead. `hosting` is the traffic a
-   * service puts on the host running it - nothing is being invoked, so it gets no arrowhead; an
-   * arrow there reads as "the service calls the host", which is not what the relationship is.
-   */
-  kind: "call" | "hosting";
-  /** Shown instead of the value when the source knows the relationship but not its volume. */
-  label?: string;
-  /**
-   * Set when `value` is the service's whole rate, carried over because the service runs in exactly
-   * one place - inferred from the topology, not split out of the metric.
-   */
-  inferred?: boolean;
-  /** Failed requests per minute within `value`, on measured edges only. */
-  failures?: number;
-};
-
 type TopologyGraphProps = {
-  nodes: TopologyNode[];
-  edges: TopologyEdge[];
+  nodes: TrafficNode[];
+  edges: TrafficEdge[];
   sortBy: TopologySort;
   /** How many nodes each column draws; one of DRAWN_PER_COLUMN_OPTIONS. */
   perColumn?: number;
@@ -83,7 +27,7 @@ type TopologyGraphProps = {
    * drawn - which re-anchors the map on it, exactly like a click.
    */
   selectedId: string | null;
-  onSelectionChange: (node: TopologyNode | null) => void;
+  onSelectionChange: (node: TrafficNode | null) => void;
 };
 
 // Four columns of 120px nodes inside a 1000px canvas, which is what the graph panel offers at the
@@ -92,13 +36,13 @@ const NODE_WIDTH = 120;
 /** Room for a name beside the status mark, in ems of the bold 10.5 px name font. */
 const NAME_ROOM = 84 / 11.5;
 /** A host goes without its domain, which all of them share; the title has the whole name. */
-const nodeName = (node: TopologyNode) => nameInside(node.kind === "infrastructure" && !/^[\d.]+$/.test(node.name) ? node.name.split(".")[0] || node.name : node.name, NAME_ROOM, 2);
+const nodeName = (node: TrafficNode) => nameInside(node.kind === "infrastructure" && !/^[\d.]+$/.test(node.name) ? node.name.split(".")[0] || node.name : node.name, NAME_ROOM, 2);
 const NODE_HALF = NODE_WIDTH / 2;
 const columnX = { rum: 80, service: 360, paas: 640, infrastructure: 920 } as const;
 const columnLabels = { rum: "RUM applications", service: "Services", paas: "Workloads / processes", infrastructure: "Infrastructure" } as const;
 const colors = TIER_COLORS;
 /** Process groups share the workload column, so their outline is what tells the two apart. */
-const outline = (node: TopologyNode) => node.processes ? PROCESS_GROUP : colors[node.kind];
+const outline = (node: TrafficNode) => node.processGroup ? PROCESS_GROUP : colors[node.kind];
 /**
  * The mark inside a node reports health, not which column the node is in - the column is already
  * given by its position under a labelled heading and by the box outline, so the mark is free to
@@ -143,51 +87,10 @@ export const DRAWN_PER_COLUMN_OPTIONS = [5, 10, 20, 30] as const;
 export const DEFAULT_DRAWN_PER_COLUMN = 10;
 
 /** Column order, used to keep a traversal from doubling back on itself. */
-const TIER: Record<TopologyNode["kind"], number> = { rum: 0, service: 1, paas: 2, infrastructure: 3 };
+const TIER: Record<TrafficKind, number> = { rum: 0, service: 1, paas: 2, infrastructure: 3 };
 
 /** Sorts after every node that has a placed neighbour, without the NaN that Infinity - Infinity gives. */
 const UNPARENTED = Number.MAX_SAFE_INTEGER;
-
-/**
- * A service the request metrics do not cover still gets a node from the network-bytes query, so one
- * column can hold both `req/min` and `B/s` values. Comparing those raw numbers ranked a 464 KB/s
- * service above a 97,000 req/min one purely because bytes are the bigger number. Values in the
- * column's own unit sort first, and only values sharing a unit are compared against each other.
- */
-const SECONDARY_UNITS = new Set(["B/s", "classic"]);
-const unitRank = (node: TopologyNode) => SECONDARY_UNITS.has(node.unit) ? 1 : 0;
-
-/** Keeps low-traffic entities legible: 0.01 req/min must not round away to 0.0. */
-/** Thousands are grouped ("12,345 req/min") so a large rate reads at a glance. */
-const formatNumber = (value: number) => {
-  const digits = value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-};
-
-const THROUGHPUT_UNITS = ["B/s", "KB/s", "MB/s", "GB/s"];
-/** Byte rates span too many orders of magnitude for a fixed unit, so step up as needed. */
-export const formatThroughput = (bytesPerSecond: number) => {
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return "0 B/s";
-  let value = bytesPerSecond;
-  let unit = 0;
-  while (value >= 1024 && unit < THROUGHPUT_UNITS.length - 1) { value /= 1024; unit += 1; }
-  return `${value.toFixed(value < 10 ? 1 : 0)} ${THROUGHPUT_UNITS[unit]}`;
-};
-
-const formatValue = (value: number, unit: string) => {
-  if (unit === "B/s") return formatThroughput(value);
-  if (unit === "classic") return "classic RUM · no rate in Grail";
-  if (unit === "containers") return value > 0 ? `${value} container${value === 1 ? "" : "s"}` : "— containers";
-  if (unit === "pods") return `${value.toLocaleString("en-US")} pod${value === 1 ? "" : "s"}`;
-  if (unit === "processes") return `${value.toLocaleString("en-US")} process${value === 1 ? "" : "es"}`;
-  return `${formatNumber(value)} ${unit}`;
-};
-export const formatNodeValue = (node: TopologyNode) => formatValue(node.value, node.unit);
-/** Only a measured request rate is drawn as a Sankey band; everything else is a relationship. */
-export const isMeasured = (edge: TopologyEdge) => edge.unit === "req/min" && edge.value > 0;
-export const formatEdgeValue = (edge: TopologyEdge) => isMeasured(edge)
-  ? `${formatValue(edge.value, edge.unit)}${edge.label ? ` · ${edge.label}` : ""}${edge.inferred ? " · inferred: single placement" : ""}`
-  : edge.label ?? formatValue(edge.value, edge.unit);
 
 export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_PER_COLUMN, serviceFilter = null, selectedId, onSelectionChange }: TopologyGraphProps) => {
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
@@ -230,20 +133,19 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
   }, [edges]);
   /**
    * First-tier services: called straight from a RUM application or from the External callers stand-in,
-   * i.e. where traffic enters the backend. RUM node ids, the stand-in's included, start with "rum-".
+   * i.e. where traffic enters the backend.
    */
-  const entryServices = useMemo(() => new Set(edges.filter((edge) => edge.source.startsWith("rum-")).map((edge) => edge.target)), [edges]);
+  const entryServices = useMemo(() => new Set(edges.filter((edge) => nodesById.get(edge.source)?.kind === "rum").map((edge) => edge.target)), [edges, nodesById]);
   // Every ordering falls back to value, so ties stay deterministic instead of shuffling between
   // renders - a column that reorders on refresh is harder to read than one that is merely capped.
   const compare = useMemo(() => {
-    const byValue = (a: TopologyNode, b: TopologyNode) => unitRank(a) - unitRank(b) || b.value - a.value || a.name.localeCompare(b.name);
-    return (a: TopologyNode, b: TopologyNode) => {
+    return (a: TrafficNode, b: TrafficNode) => {
       if (sortBy === "name") return a.name.localeCompare(b.name);
       // Entry services first, busiest first among them; the rest fill any slots left over.
-      if (sortBy === "entry") return Number(entryServices.has(b.id)) - Number(entryServices.has(a.id)) || byValue(a, b);
-      if (sortBy === "problems") return (b.problems ?? 0) - (a.problems ?? 0) || byValue(a, b);
-      if (sortBy === "connections") return (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0) || byValue(a, b);
-      return byValue(a, b);
+      if (sortBy === "entry") return Number(entryServices.has(b.id)) - Number(entryServices.has(a.id)) || compareValue(a, b);
+      if (sortBy === "problems") return b.problems - a.problems || compareValue(a, b);
+      if (sortBy === "connections") return (degrees.get(b.id) ?? 0) - (degrees.get(a.id) ?? 0) || compareValue(a, b);
+      return compareValue(a, b);
     };
   }, [degrees, entryServices, sortBy]);
   const hops = useMemo(() => {
@@ -283,10 +185,10 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
   const anchorKind = useMemo(() => (selectedId ? nodesById.get(selectedId)?.kind : undefined) ?? "service", [nodesById, selectedId]);
   const columns = useMemo(() => {
     const placed = new Map<string, number>();
-    const built = new Map<TopologyNode["kind"], { kind: TopologyNode["kind"]; drawn: TopologyNode[]; hidden: number; beyond: number }>();
+    const built = new Map<TrafficKind, { kind: TrafficKind; drawn: TrafficNode[]; hidden: number; beyond: number }>();
     // Columns are filled outward from the anchor, so a column's parents are always already ordered
     // by the time it is laid out.
-    const outward = (Object.keys(columnX) as TopologyNode["kind"][])
+    const outward = (Object.keys(columnX) as TrafficKind[])
       .sort((a, b) => Math.abs(TIER[a] - TIER[anchorKind]) - Math.abs(TIER[b] - TIER[anchorKind]));
     for (const kind of outward) {
       // `hidden` counts what is related to the anchors but did not fit, not the whole tenant. Once a
@@ -297,7 +199,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
       // what makes the busiest service's pods come first and its hosts after them, so the lines run
       // across the map instead of crossing it. Pod container counts are almost always 1, so without
       // this the pod column fell back to alphabetical and bore no relation to the service order.
-      const parentRank = (node: TopologyNode) => {
+      const parentRank = (node: TrafficNode) => {
         let nearest = UNPARENTED;
         for (const other of neighbours.get(node.id) ?? []) {
           const index = placed.get(other);
@@ -321,7 +223,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
       built.set(kind, { kind, drawn, hidden: related.length - drawn.length, beyond });
     }
     // Back into canvas order: the layout indexes columns by their position on screen.
-    return (Object.keys(columnX) as TopologyNode["kind"][]).map((kind) => built.get(kind) ?? { kind, drawn: [], hidden: 0, beyond: 0 });
+    return (Object.keys(columnX) as TrafficKind[]).map((kind) => built.get(kind) ?? { kind, drawn: [], hidden: 0, beyond: 0 });
   }, [anchorKind, compare, hops, neighbours, nodes, perColumn, selectedId, serviceFilter]);
   /**
    * Rows are assigned per column, then nudged so that an edge which skips a column has a clear
@@ -359,8 +261,8 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
         for (let column = from + 1; column < to; column += 1) {
           const progress = (column - sourceColumn) / (targetColumn - sourceColumn);
           const lineY = yOfRow(sourceRow) + (yOfRow(targetRow) - yOfRow(sourceRow)) * progress;
-          for (const node of columns[column].drawn) {
-            const key = `${columns[column].kind}:${node.id}`;
+          for (const node of columns[column]!.drawn) {
+            const key = `${columns[column]!.kind}:${node.id}`;
             const row = rowOf.get(key) ?? 0;
             if (Math.abs(yOfRow(row) - lineY) < NODE_HEIGHT / 2 + 10) { rowOf.set(key, row + 1); moved = true; }
           }
@@ -396,11 +298,11 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
    */
   const bands = useMemo(() => {
     const flows = drawnEdges.filter(isMeasured);
-    const peak = flows.reduce((max, edge) => Math.max(max, edge.value), 0);
-    const raw = new Map(flows.map((edge) => [edge.id, BAND_MIN + (BAND_MAX - BAND_MIN) * Math.sqrt(peak > 0 ? edge.value / peak : 0)] as const));
-    const sum = (list: TopologyEdge[], widths: Map<string, number>) => list.reduce((total, edge) => total + (widths.get(edge.id) ?? 0), 0);
+    const peak = flows.reduce((max, edge) => Math.max(max, edge.perMinute), 0);
+    const raw = new Map(flows.map((edge) => [edge.id, BAND_MIN + (BAND_MAX - BAND_MIN) * Math.sqrt(peak > 0 ? edge.perMinute / peak : 0)] as const));
+    const sum = (list: TrafficEdge[], widths: Map<string, number>) => list.reduce((total, edge) => total + (widths.get(edge.id) ?? 0), 0);
     const ends = (side: "source" | "target") => {
-      const byNode = new Map<string, TopologyEdge[]>();
+      const byNode = new Map<string, TrafficEdge[]>();
       for (const edge of flows) {
         const list = byNode.get(edge[side]);
         if (list) list.push(edge); else byNode.set(edge[side], [edge]);
@@ -414,7 +316,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
     const heightOf = (id: string) => heights.get(id) ?? NODE_HEIGHT;
     // Nodes are drawn from their top edge, so a taller node's centre moves down rather than up.
     const centreOf = (id: string) => (positions.get(id)?.y ?? 0) - NODE_HEIGHT / 2 + heightOf(id) / 2;
-    const squeeze = (byNode: Map<string, TopologyEdge[]>) => new Map([...byNode].map(([id, list]) => {
+    const squeeze = (byNode: Map<string, TrafficEdge[]>) => new Map([...byNode].map(([id, list]) => {
       const total = sum(list, raw);
       const room = heightOf(id) - 2 * PORT_PAD;
       return [id, total > room ? room / total : 1] as const;
@@ -423,7 +325,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
     const inSqueeze = squeeze(incoming);
     const width = new Map(flows.map((edge) => [edge.id, (raw.get(edge.id) ?? 0) * Math.min(outSqueeze.get(edge.source) ?? 1, inSqueeze.get(edge.target) ?? 1)] as const));
     const offsets = new Map<string, { source: number; target: number }>();
-    const stack = (byNode: Map<string, TopologyEdge[]>, side: "source" | "target") => {
+    const stack = (byNode: Map<string, TrafficEdge[]>, side: "source" | "target") => {
       const other = side === "source" ? "target" : "source";
       for (const list of byNode.values()) {
         // Ordered by where the far end sits, so bands leave a node without crossing each other.
@@ -445,36 +347,28 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
      * entry service, most of which sit outside the ten drawn, so on its own it disagreed with the
      * bands leaving it - and a Sankey is read by matching what goes in with what comes out.
      */
-    const shown = new Map([...heights.keys()].map((id) => [id, (outgoing.get(id) ?? []).reduce((total, edge) => total + edge.value, 0)] as const));
+    const shown = new Map([...heights.keys()].map((id) => [id, (outgoing.get(id) ?? []).reduce((total, edge) => total + (edge.perMinute ?? 0), 0)] as const));
     return { width, offsets, heights, heightOf, centreOf, shown };
   }, [drawnEdges, drawnNodes, positions]);
   const particleScale = useMemo(() => {
-    const wanted = [...bands.width.keys()].reduce((total, id) => total + particlesFor(drawnEdges.find((edge) => edge.id === id)?.value ?? 0), 0);
+    const wanted = drawnEdges.filter(isMeasured).reduce((total, edge) => total + particlesFor(edge.perMinute), 0);
     return wanted > MAX_PARTICLES ? MAX_PARTICLES / wanted : 1;
-  }, [bands.width, drawnEdges]);
+  }, [drawnEdges]);
   /** How far below its row a grown node reaches, so the column's overflow label and the canvas clear it. */
-  const virtualBottom = (kind: TopologyNode["kind"]) => drawnNodes.reduce((lowest, node) => {
+  const virtualBottom = (kind: TrafficKind) => drawnNodes.reduce((lowest, node) => {
     const position = positions.get(node.id);
     return node.kind === kind && node.virtual && position ? Math.max(lowest, position.y - NODE_HEIGHT / 2 + bands.heightOf(node.id)) : lowest;
   }, 0);
   // Each column holds one node per entity, so the canvas has to grow instead of clipping them.
   const canvasHeight = Math.max(430, FIRST_ROW_Y + layout.rows * ROW_HEIGHT + (columns.some((column) => column.hidden > 0 || column.beyond > 0) ? 34 : 0), virtualBottom("rum") + 50);
-  const selectNode = (node: TopologyNode) => {
+  const selectNode = (node: TrafficNode) => {
     // A second click on the selected node clears the selection.
     onSelectionChange(selectedId === node.id ? null : node);
   };
-  /**
-   * Every relationship edge is drawn at the same weight; only measured edges become bands.
-   *
-   * Thickness used to scale with `edge.value` for every edge, which only works when the values are
-   * comparable. They are not: Smartscape supplies no volume, so calls, "runs in" and pod-to-host
-   * edges all carry 0 and only the service-to-host edge has a byte rate. That made one edge the
-   * thickest possible and every other edge the thinnest. Bands are restricted to `req/min` edges
-   * with a rate (`isMeasured`) for the same reason.
-   */
+  /** Every relationship edge is drawn at the same weight; only edges with a rate become bands. */
   const EDGE_WIDTH = 3;
-  const failedShare = (edge: TopologyEdge) => edge.failures !== undefined && edge.value > 0 ? ` · ${((edge.failures / edge.value) * 100).toFixed(2)}% failed` : "";
-  const describeEdge = (edge: TopologyEdge) => `${nodesById.get(edge.source)?.name ?? edge.source} → ${nodesById.get(edge.target)?.name ?? edge.target}: ${formatEdgeValue(edge)}${failedShare(edge)}`;
+  const failedShare = (edge: TrafficEdge) => isMeasured(edge) ? ` · ${((edge.failures / edge.perMinute) * 100).toFixed(2)}% failed` : "";
+  const describeEdge = (edge: TrafficEdge) => `${nodesById.get(edge.source)?.name ?? edge.source} → ${nodesById.get(edge.target)?.name ?? edge.target}: ${formatEdgeValue(edge)}${failedShare(edge)}`;
 
   /**
    * An edge between neighbouring columns can run straight across, but one that skips a column - a
@@ -502,7 +396,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
     <div className="topology-shell">
       <div className="topology-fit">
       <div className="topology-column-labels" aria-hidden="true">
-        {(Object.keys(columnX) as TopologyNode["kind"][]).map((kind) => <span key={kind} style={{ left: `${(columnX[kind] / CANVAS_WIDTH) * 100}%` }}>{columnLabels[kind]}</span>)}
+        {(Object.keys(columnX) as TrafficKind[]).map((kind) => <span key={kind} style={{ left: `${(columnX[kind] / CANVAS_WIDTH) * 100}%` }}>{columnLabels[kind]}</span>)}
       </div>
       <svg className="topology-canvas" viewBox={`0 0 ${CANVAS_WIDTH} ${canvasHeight}`} role="img" aria-label="Application, service, Kubernetes and infrastructure topology">
         <defs>
@@ -523,28 +417,28 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
           if (!source || !target) return null;
           const active = selectedId === edge.source || selectedId === edge.target;
           const band = bands.width.get(edge.id);
-          if (band !== undefined) {
+          if (band !== undefined && isMeasured(edge)) {
             const offset = bands.offsets.get(edge.id) ?? { source: 0, target: 0 };
             const geometry = edgeGeometry({ x: source.x, y: bands.centreOf(edge.source) + offset.source }, { x: target.x, y: bands.centreOf(edge.target) + offset.target });
             const from = nodesById.get(edge.source);
             const colour = from?.virtual ? VIRTUAL_COLOR : colors[from?.kind ?? "service"];
             const sourceY = bands.centreOf(edge.source) + offset.source;
             const targetY = bands.centreOf(edge.target) + offset.target;
-            const count = Math.max(1, Math.round(particlesFor(edge.value) * particleScale));
+            const count = Math.max(1, Math.round(particlesFor(edge.perMinute) * particleScale));
             /**
              * The failed share of the particles, rounded to whole particles - so a band with a
              * fraction of a percent failing shows none, and the tooltip carries the exact rate.
              * Spread evenly rather than bunched, so the red reads as a proportion of the stream.
              */
-            const failedCount = Math.round(count * Math.min(1, (edge.failures ?? 0) / edge.value));
+            const failedCount = Math.round(count * Math.min(1, edge.failures / edge.perMinute));
             const isFailed = (index: number) => Math.floor(((index + 1) * failedCount) / count) > Math.floor((index * failedCount) / count);
             // Wide bands get three lanes so the particles fill the band instead of riding its centre line.
             const lanes = band >= 10 ? [-band / 4, 0, band / 4] : [0];
             const seconds = (Math.hypot(target.x - source.x - NODE_WIDTH, targetY - sourceY) * 1.1) / PARTICLE_SPEED;
-            return <g key={edge.id} className={`topology-band${active ? " is-active" : ""}${edge.inferred ? " is-inferred" : ""}`} opacity={selectedId && !active ? 0.55 : 1}>
+            return <g key={edge.id} className={`topology-band${active ? " is-active" : ""}`} opacity={selectedId && !active ? 0.55 : 1}>
               <path d={geometry.path} stroke={colour} strokeWidth={band} />
               {Array.from({ length: count }, (_, index) => {
-                const lane = lanes[index % lanes.length];
+                const lane = lanes[index % lanes.length] ?? 0;
                 const route = edgeGeometry({ x: source.x, y: sourceY + lane }, { x: target.x, y: targetY + lane }).path;
                 // Negative begin spreads the particles along the band from the first frame.
                 const failed = isFailed(index);
@@ -553,7 +447,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
                 </circle>;
               })}
               <title>{describeEdge(edge)}</title>
-              {band >= BAND_LABEL_MIN && <text x={geometry.labelX} y={geometry.labelY - band / 2 + 4} textAnchor="middle" className="topology-edge-label">{formatValue(edge.value, edge.unit)}</text>}
+              {band >= BAND_LABEL_MIN && <text x={geometry.labelX} y={geometry.labelY - band / 2 + 4} textAnchor="middle" className="topology-edge-label">{formatEdgeValue(edge)}</text>}
             </g>;
           }
           const geometry = edgeGeometry({ x: source.x, y: bands.centreOf(edge.source) }, { x: target.x, y: bands.centreOf(edge.target) });
@@ -571,12 +465,12 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
             <title>{describeEdge(edge)}</title>
           </g>;
         })}
-        {columns.map(({ kind, hidden, beyond }, column) => (hidden > 0 || beyond > 0) && <text key={`overflow-${kind}`} x={columnX[kind]} y={Math.max(FIRST_ROW_Y + layout.overflowRow[column] * ROW_HEIGHT - 8, virtualBottom(kind) + 22)} textAnchor="middle" className="topology-overflow-label">{beyond > 0 ? `+${beyond.toLocaleString()} more services · see them all in Overview or Fit to width` : `+${hidden} more not drawn`}</text>)}
+        {columns.map(({ kind, hidden, beyond }, column) => (hidden > 0 || beyond > 0) && <text key={`overflow-${kind}`} x={columnX[kind]} y={Math.max(FIRST_ROW_Y + layout.overflowRow[column]! * ROW_HEIGHT - 8, virtualBottom(kind) + 22)} textAnchor="middle" className="topology-overflow-label">{beyond > 0 ? `+${beyond.toLocaleString()} more services · see them all in Overview or Fit to width` : `+${hidden} more not drawn`}</text>)}
         {drawnNodes.map((node) => {
           const position = positions.get(node.id);
           if (!position) return null;
           const selected = selectedId === node.id;
-          const problems = node.problems ?? 0;
+          const problems = node.problems;
           const select = () => selectNode(node);
           const onKey = (event: React.KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") selectNode(node); };
           // No health dot: there is no entity behind it to have a problem.
@@ -587,10 +481,10 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
             {(() => {
               const shown = bands.shown.get(node.id) ?? 0;
               // Rounded the way the label is, so a rounding difference never reads as a gap.
-              const partial = Math.round(shown) < Math.round(node.value);
+              const partial = Math.round(shown) < Math.round(node.value ?? 0);
               return <>
                 <text x={position.x - NODE_HALF + 12} y={position.y + 9} className="topology-node-meta">{partial ? `${formatNumber(shown)} shown` : formatNodeValue(node)}</text>
-                {partial && <text x={position.x - NODE_HALF + 12} y={position.y + 24} className="topology-node-meta">{`${formatNumber(node.value)} total req/min`}</text>}
+                {partial && <text x={position.x - NODE_HALF + 12} y={position.y + 24} className="topology-node-meta">{`${formatNumber(node.value ?? 0)} total req/min`}</text>}
               </>;
             })()}
           </g>;
@@ -598,7 +492,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
             // Two lines, cut in the middle: names of one system share their start and their end.
             const lines = nodeName(node);
             return <><text x={position.x - NODE_HALF + 28} y={position.y - (lines.length > 1 ? 11 : 4)} className="topology-node-name">{lines.map((line, index) => <tspan key={index} x={position.x - NODE_HALF + 28} dy={index === 0 ? 0 : 12.5}>{line}</tspan>)}</text><text x={position.x - NODE_HALF + 28} y={position.y + (lines.length > 1 ? 18 : 14)} className="topology-node-meta">{formatNodeValue(node)}</text></>;
-          })()}{(node.members ?? node.processes) && <g className="topology-node-badge"><rect x={position.x + NODE_HALF - 38} y={position.y - 38} width="34" height="18" rx="9" fill={outline(node)} /><text x={position.x + NODE_HALF - 21} y={position.y - 25} textAnchor="middle">×{(node.members ?? node.processes)?.length}</text></g>}</g>;
+          })()}</g>;
         })}
       </svg>
       </div>
@@ -617,7 +511,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
           <svg className="legend-edge" viewBox="0 0 34 10" aria-hidden="true">
             <path d="M1,5 H33" stroke={colors.service} strokeOpacity="0.4" strokeWidth="8" fill="none" />
           </svg>
-          Measured traffic (req/min)
+          Requests (the service’s own rate)
         </span>
         <span>
           <svg className="legend-edge" viewBox="0 0 34 10" aria-hidden="true">
@@ -631,7 +525,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
           <svg className="legend-edge" viewBox="0 0 34 10" aria-hidden="true">
             <rect x="1" y="1" width="32" height="8" rx="2" fill={VIRTUAL.fill} stroke={VIRTUAL_COLOR} strokeDasharray="3 2" />
           </svg>
-          External callers (no RUM)
+          External callers (not monitored)
         </span>
         <span>
           <svg className="legend-edge" viewBox="0 0 34 10" aria-hidden="true">
@@ -647,7 +541,7 @@ export const TopologyGraph = ({ nodes, edges, sortBy, perColumn = DEFAULT_DRAWN_
           Hosting
         </span>
       </div>
-      {selectedId && nodesById.get(selectedId) && <button className="clear-selection" type="button" onClick={() => selectNode(nodesById.get(selectedId) as TopologyNode)}>Clear selection</button>}
+      {selectedId && nodesById.get(selectedId) && <button className="clear-selection" type="button" onClick={() => selectNode(nodesById.get(selectedId) as TrafficNode)}>Clear selection</button>}
     </div>
   );
 };

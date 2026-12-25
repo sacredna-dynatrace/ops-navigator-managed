@@ -49,7 +49,7 @@
 - 실행 위치: 서비스의 `fromRelationships`에 `runsOn`(PROCESS_GROUP), `runsOnProcessGroupInstance`, `runsOnHost`, `isServiceOf`(CLOUD_APPLICATION)가 있다. 네임스페이스와 클러스터는 `toRelationships.isNamespaceOfService`, `isClusterOfService`에 있다.
 - RUM 애플리케이션은 `My web application` 하나다. 이 앱이 호출하는 서비스는 easyTrade 쪽(`:80` → `BrokerService`, `OrderController` 등)이고, easyTravel 서비스(`easyTravel-Business`, `JourneyService` 등)와는 이어지지 않았다. 2026-12-25 20:45 KST에 `www`, `frontend`, `angular-frontend`가 재시작된 직후부터 easyTravel 화면 쪽 서비스(`:80`, `easyTravel Customer Frontend`)가 처음 수집됐고, 이 앱이 easyTravel도 호출하는 것으로 나온다.
 - 최근 30일 문제 33건 모두 그래프가 만들어졌다. 쿠버네티스 문제 5건(`problem-panel`, `dynakube-activegate`)은 그 워크로드에서 실행되는 서비스가 없어 중심만 나온다.
-- 서비스 태그는 0건이다.
+- 서비스 태그는 처음 확인했을 때 0건이었다. 2026-12-25 22:36 KST에는 서비스 13개에 `easyTravel-k8s`가 붙어 있다. 언제 붙었는지는 확인하지 않았다.
 
 ## 9. AppEngine 밖의 Strato
 - 시간대와 앱 이름을 `globalThis.dtRuntime`에서 읽는다. 없으면 UTC와 `dt.missing.app.name`을 쓴다. `web/src/runtime.ts`가 브라우저 값으로 채운다.
@@ -135,3 +135,15 @@
 - 서비스 종류는 WEB_REQUEST_SERVICE, WEB_SERVICE, BACKGROUND_ACTIVITY, DATABASE_SERVICE, CUSTOM_SERVICE가 나왔다.
 - `builtin:apps.web.actionDuration.load.browser`의 단위는 µs가 아니라 **ms**다. 서비스 응답 시간은 µs다.
 - 합성한 서비스 600개(호출 단계 6개)도 개요와 "Fit to width"에서 오류 없이 그려졌다. 화면만 확인한 것이고 API 조회 시간은 포함하지 않는다.
+
+## 14. 트래픽 맵의 데이터 (2026-12-25)
+- 최근 2시간: 앱 1개, 서비스 31개, 파드가 있는 워크로드 31개, 쿠버네티스 밖의 프로세스 그룹 13개, 호스트 3대, 선 91개. 요청 수를 적을 수 있는 선은 29개다.
+- 워크로드는 모두 61개이고, 그중 30개는 파드가 없는 GKE 데몬셋이라 그리지 않는다.
+- **파드 수:** `builtin:kubernetes.pods`를 2시간 구간에 `resolution=Inf`로 읽으면 교체된 파드와 새 파드를 둘 다 센다(`www`, `frontend`가 1이 아니라 2). 그래서 마지막 10분만 읽는다. CPU, 메모리, 네트워크는 이 문제가 없다.
+- 응답의 셀렉터는 요청과 다르게 온다. `eq("pod_phase","Running")`의 따옴표가 빠져 있어 문자열로 비교하면 찾지 못한다.
+- `builtin:service.requestCount.total`의 차원은 `dt.entity.service`뿐이라 워크로드별로 나눌 수 없다.
+- `builtin:apps.web.actionCount.category`는 load, xhr, custom의 합과 같다(4,040 = 1,698 + 2,270 + 72). `activeSessions`를 구간 전체로 합하면 실제보다 많이 세므로 쓰지 않는다.
+- 조회 시간은 첫 요청 1.4초, 그 뒤 약 0.6초이고 응답은 51 KB다.
+- **MCP와 대조:** 11:30~13:30 UTC에서 호스트 CPU·메모리·디스크·네트워크, 워크로드(`backend`, `www`) CPU·메모리, 앱 지표가 정확히 같다.
+- 태그 `easyTravel-k8s`로 거르면 서비스 13개가 남는다. MCP에서 같은 이름의 Management Zone으로 조회한 수와 같다.
+- 합성한 노드 1,025개도 오류 없이 그려지고, 보기 전환에 60~222ms가 걸렸다. API 조회 시간은 포함하지 않는다.

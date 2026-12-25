@@ -112,7 +112,6 @@
 .panel-badge { display: inline-block; margin-left: 8px; padding: 3px 7px; border: 1px solid var(--ops-teal-border); border-radius: 4px; background: var(--ops-teal-bg); color: var(--ops-teal-ink); vertical-align: middle; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
 .panel-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
 .panel-links button { padding: 0; border: 0; background: transparent; color: var(--ops-link); cursor: pointer; font-size: 11px; white-space: nowrap; }
-.topology-node-badge text { fill: #fff; font-size: 10px; font-weight: 700; }
 .workload-pods { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .workload-pod { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
 .workload-pod a, .workload-process-name { overflow: hidden; color: var(--dashboard-ink); text-overflow: ellipsis; white-space: nowrap; }
@@ -142,6 +141,47 @@
   .dashboard-heading h1 { font-size: 26px; }
   .dashboard-actions { flex-wrap: wrap; row-gap: 22px; }
 }
+/* Traffic map, "Top N": bands and particles. */
+.topology-shell { position: relative; min-height: 480px; padding: 22px 20px 16px; overflow-x: auto; }
+.topology-fit { width: 100%; max-width: 1000px; margin: 0 auto; }
+.topology-column-labels { position: relative; height: 20px; color: var(--dashboard-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .7px; }
+.topology-column-labels span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; text-align: center; }
+.topology-canvas { display: block; width: 100%; height: auto; margin: 0; border: 1px solid var(--ops-canvas-border); border-radius: 5px; }
+.topology-node { cursor: pointer; outline: none; }
+.topology-node:focus rect, .topology-node:hover rect { filter: drop-shadow(0 3px 5px rgb(15 23 42 / 14%)); }
+.topology-node-name { fill: var(--dashboard-ink); font-size: 10.5px; font-weight: 700; }
+.topology-edge-pipe { fill: none; stroke: var(--dashboard-line); stroke-linecap: round; }
+.topology-edge-flow { fill: none; stroke: var(--tier-service); stroke-linecap: round; stroke-dasharray: 9 15; animation: topology-flow 1.3s linear infinite; }
+.topology-edge-flow.is-hosting { stroke: var(--tier-infrastructure); }
+.topology-edge-flow.is-active { stroke: var(--active); }
+/* Offset equals one dash + one gap, so the loop restarts exactly where it began. */
+@keyframes topology-flow { to { stroke-dashoffset: -24; } }
+.topology-node-meta, .topology-edge-label { fill: var(--dashboard-muted); font-size: 10px; }
+.topology-edge-label { paint-order: stroke; stroke: var(--dashboard-surface); stroke-width: 4px; stroke-linejoin: round; }
+.topology-overflow-label { fill: var(--dashboard-muted); font-size: 11px; font-style: italic; }
+.topology-legend .legend-swatch { width: 12px; height: 12px; }
+.topology-legend-divider { width: 1px; height: 12px; background: var(--dashboard-line); }
+.clear-selection { display: block; margin: 10px auto 0; border: 0; background: transparent; color: var(--ops-link); cursor: pointer; font-size: 11px; }
+.topology-band path { fill: none; stroke-opacity: 0.32; stroke-linecap: butt; transition: stroke-opacity 0.15s; }
+.topology-band:hover path, .topology-band.is-active path { stroke-opacity: 0.55; }
+.topology-node.is-virtual text { fill: var(--virtual-text); }
+.topology-particle { pointer-events: none; opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .topology-edge-flow { animation: none; stroke-dasharray: none; } .topology-particle { display: none; } }
+/* Traffic map: the counts above it, its notes and its details. */
+.metric-strip { display: grid; grid-template-columns: repeat(5, 1fr); max-width: 1440px; margin: 0 auto 20px; border: 1px solid var(--dashboard-line); border-radius: 7px; background: var(--dashboard-surface); box-shadow: 0 8px 24px rgb(30 58 80 / 5%); }
+.metric-tile { display: flex; flex-direction: column; align-items: start; padding: 16px 22px; border-right: 1px solid var(--dashboard-line); }
+.metric-tile:last-child { border-right: 0; }
+.metric-tile > span { color: var(--dashboard-muted); font-size: 12px; }
+.metric-value { margin: 6px 0 4px; color: var(--dashboard-ink); font-size: 27px; font-weight: 700; }
+.metric-critical { color: var(--status-problem); }
+@media (max-width: 920px) { .metric-strip { grid-template-columns: repeat(2, 1fr); } .metric-tile { border-bottom: 1px solid var(--dashboard-line); } }
+.filter-note { margin: 0 22px 8px; color: var(--dashboard-muted); font-size: 12px; }
+.filter-note a { color: var(--ops-link); }
+.flow-title.traffic-title > h2 + * { min-width: 0; max-width: none; }
+.traffic-legend { justify-content: center; margin: 10px 0 14px; }
+.connection-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ops-row-line); font-size: 12px; }
+.connection-row button { overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ops-link); cursor: pointer; font-size: 12px; text-align: left; text-overflow: ellipsis; }
+.connection-row b { flex: none; color: var(--ops-info-ink); }
 .topology-particle.is-failed { opacity: 1; stroke: var(--dashboard-surface); stroke-width: 0.8; }
 .status-icon { flex: none; vertical-align: -1px; }
 /* Blast radius page */
