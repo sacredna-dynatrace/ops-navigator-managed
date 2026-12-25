@@ -10,7 +10,10 @@ import type { Health, HealthCheck, PublicConfig } from "@opsnav/shared/api-types
 import { ROOT_DIR, uiBaseOf, type AppConfig } from "./config.js";
 import { AuthError, type Authenticate } from "./auth.js";
 import { DtError, type DtClient } from "./dt/client.js";
+import { linksTo } from "./dt/links.js";
 import { readZones } from "./dt/zones.js";
+import { BlastRadius } from "./domain/blastRadius.js";
+import { blastRoutes } from "./routes/blast.js";
 import type { McpStatus } from "./ai/mcp.js";
 import { missingTools } from "./ai/tools/registry.js";
 
@@ -98,6 +101,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     if (!dt) return reply.code(503).send({ error: "managed_api", message: "DT_API_TOKEN is not set" });
     return readZones(dt);
   });
+
+  blastRoutes(app, dt ? new BlastRadius(dt, linksTo(uiBaseOf(config)), config.managed.caps.problems) : null);
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");
   if (existsSync(resolve(webDist, "index.html"))) {
