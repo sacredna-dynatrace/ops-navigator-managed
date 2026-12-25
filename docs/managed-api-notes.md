@@ -14,8 +14,10 @@
 - `builtin:service.response.time:percentile(50)`과 `percentile(95)`는 실제 값을 돌려준다. 단위는 MicroSecond다. `splitBy():percentile(95)`도 동작한다.
 
 ## 3. Management Zone
-- `GET /api/v2/settings/objects?schemaIds=builtin:management-zones`는 200에 `totalCount: 0`이다. 이 클러스터에는 Zone이 없다.
-- 그래서 Zone 필터는 아직 실제 데이터로 확인하지 못했다. 확인하려면 테스트용 Zone이 필요하다.
+- `GET /api/v2/settings/objects?schemaIds=builtin:management-zones`는 2026-12-24에 `totalCount: 0`이었고, 2026-12-25에는 `easytrade`와 `easyTravel-k8s` 2건이다.
+- 서비스는 `easytrade`에 17개, `easyTravel-k8s`에 7개 있다.
+- 최근 30일 문제 34건을 두 Zone으로 거르면 모두 0건이다. 확인한 P-261234는 `managementZones`가 비어 있고, 영향 엔티티인 `My web application`(APPLICATION)에도 Zone이 없다.
+- 그래서 필터가 오류 없이 동작하는 것까지만 확인했다. Zone에 속한 문제가 실제로 걸러져 나오는지는 그런 문제가 생겨야 확인할 수 있다.
 
 ## 4. 문제 (최근 30일, 29건)
 | 제목 | impactLevel | 건수 | `rootCauseEntity` |
@@ -51,3 +53,23 @@
 
 ## 9. AppEngine 밖의 Strato
 - 시간대와 앱 이름을 `globalThis.dtRuntime`에서 읽는다. 없으면 UTC와 `dt.missing.app.name`을 쓴다. `web/src/runtime.ts`가 브라우저 값으로 채운다.
+
+## 10. MCP 도구의 응답 (2.0.0, 2026-12-25)
+- 지표 점의 시각은 구간의 **끝**이다. 23:30부터 5분 단위로 조회하면 첫 점이 23:35다. epoch 밀리초로 온다.
+- 없는 메트릭 키는 0건이 아니라 `isError`와 "status code 404"로 온다.
+- `list_events`는 속성을 `0=[object Object]`로만 돌려준다. `get_event_details`에는 제대로 들어 있다. 시각은 UTC다.
+- `discover_entities`는 한 번에 10건만 준다("Listing 10 of 26").
+- `dt.event.metric_selector`(문제 근거의 속성)는 `query_metrics_data`에 그대로 넣어 조회할 수 있다.
+- `query_logs`는 확인한 구간(2026-12-24 23:30~2026-12-25 00:15 UTC)에서 0건이었다. 로그가 수집되는지는 확인하지 못했다. 로그 가공은 MCP 서버의 소스에 있는 출력 형식을 보고 만들었고, 실제 로그로는 확인하지 못했다.
+
+## 11. Claude 문제 분석 (2026-12-25, `claude-opus-5-5`)
+| 실행 | 도구 호출 | 시간 | 비용 | 캐시 읽기 / 쓰기 / 출력 토큰 |
+|---|---|---|---|---|
+| P-261234 분석 (`high`) | 15 | 61초 | $0.32 | 79,701 / 37,108 / 6,057 |
+| P-26123 분석 (`high`) | 14 | 59초 | $0.24 | 69,743 / 21,909 / 6,060 |
+| 이어 묻기, 도구 없이 (`medium`) | 0 | 9초 | $0.03 | 37,108 / 2,705 / 690 |
+
+- P-261234의 결론은 "작은 편차에 반응한 반복 경보, 조치 불필요"였다. 인용한 오류 건수(분당 6·7·5건)와 `:80`, `BrokerService`의 오류 건수(5분당 26~29건)를 같은 API로 다시 조회해 일치함을 확인했다.
+- 별도로 `BrokerService`가 요청의 약 24%를 계속 5xx로 실패하고 있음을 찾아냈다.
+- effort를 메시지로 낮춘 이어 묻기에서 앞 대화 전체가 캐시로 읽혔다.
+- P-26123(No pod ready)은 "초기 롤아웃 실패, 수동 재시작 뒤 회복, 조치 불필요"로 결론을 냈고, 파드가 Pending에 머문 이유는 확인하지 못했다고 밝혔다. 인용한 수치는 따로 대조하지 않았다.
