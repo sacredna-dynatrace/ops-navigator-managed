@@ -47,7 +47,7 @@
 - 관계를 포함한 서비스 목록은 `pageSize=500`으로 읽힌다. 최근 7일 서비스는 26개다.
 - 호출: 불리는 쪽의 `toRelationships.calls`에 호출하는 서비스와 웹 앱(`APPLICATION`)이 함께 나온다.
 - 실행 위치: 서비스의 `fromRelationships`에 `runsOn`(PROCESS_GROUP), `runsOnProcessGroupInstance`, `runsOnHost`, `isServiceOf`(CLOUD_APPLICATION)가 있다. 네임스페이스와 클러스터는 `toRelationships.isNamespaceOfService`, `isClusterOfService`에 있다.
-- RUM 애플리케이션은 `My web application` 하나다. 이 앱이 호출하는 서비스는 easyTrade 쪽(`:80` → `BrokerService`, `OrderController` 등)이고, easyTravel 서비스(`easyTravel-Business`, `JourneyService` 등)와는 이어지지 않는다.
+- RUM 애플리케이션은 `My web application` 하나다. 이 앱이 호출하는 서비스는 easyTrade 쪽(`:80` → `BrokerService`, `OrderController` 등)이고, easyTravel 서비스(`easyTravel-Business`, `JourneyService` 등)와는 이어지지 않았다. 2026-12-25 20:45 KST에 `www`, `frontend`, `angular-frontend`가 재시작된 직후부터 easyTravel 화면 쪽 서비스(`:80`, `easyTravel Customer Frontend`)가 처음 수집됐고, 이 앱이 easyTravel도 호출하는 것으로 나온다.
 - 최근 30일 문제 33건 모두 그래프가 만들어졌다. 쿠버네티스 문제 5건(`problem-panel`, `dynakube-activegate`)은 그 워크로드에서 실행되는 서비스가 없어 중심만 나온다.
 - 서비스 태그는 0건이다.
 
@@ -86,7 +86,7 @@
 - `builtin:apps.web.errorCountForDavis`의 차원은 앱, 사용자 유형, 오류 유형, 발생처, 발생 상황뿐이다. URL과 상태 코드는 없다.
 
 ## 12. 분석 품질 평가 (2026-12-25)
-기존 문제 8건과, easyTravel에 장애를 일부러 켜서 만든 문제 1건(P-261235)을 평가했다. "대조"는 보고서의 핵심 수치를 같은 API로 다시 조회한 결과다.
+기존 문제 8건과, easyTravel에 장애를 켠 동안 열려 있던 문제 2건(P-261235, P-261236)을 평가했다. "대조"는 보고서의 핵심 수치를 같은 API로 다시 조회한 결과다.
 
 | 문제 | 도구 호출 | 비용 | 결론 | 대조 |
 |---|---|---|---|---|
@@ -99,11 +99,12 @@
 | P-26129 No pod ready | 20 | $0.30 | ActiveGate가 재시작 없이 회복, 원인 미확인 | 파드 이력 일치, 아래 참고 |
 | P-261213 No pod ready | 18 | $0.32 | 위와 같은 유형 | **첫 분석은 틀림**, 재분석은 파드 이력 일치 |
 | P-261235 CPU Saturation | 21 | $0.40 | easyTravel backend 파드가 노드 CPU를 포화시킴 | 호스트와 프로세스 CPU 일치, 서비스 p95는 대조하지 않음 |
+| P-261236 Multiple application problems | 25 | $0.40 | 20:45의 화면 쪽 재시작이 계기로 추정, 로그인 오류는 그 뒤에 시작 | 오류 건수, XHR 시간, 재시작 이벤트 일치. 아래 참고 |
 
-- 표는 마지막 분석 기준이며 평균 $0.28이다. 상한에 걸린 분석은 없다.
+- 표는 마지막 분석 기준이며 평균 $0.29이다. P-261236만 조회 상한(25건)에 걸렸다.
 - **찾은 오류:** P-261213의 첫 분석은 메트릭 공백을 근거로 "파드가 교체된 것이 확실하다"고 했다. 실제로는 12-14부터 12-23까지 같은 파드였고 `containerRestartCount`는 0이다. 메트릭 공백은 재시작의 증거가 아니라는 점과 파드 교체를 확인하는 방법을 지침에 넣은 뒤에는 옳게 답했다.
 - **남은 약점:** 재분석한 P-26129의 결론은 데이터가 없는 11:03~11:14 KST까지 합쳐 "약 13분 동안 Ready가 아니었다"고 적었다. 확인되는 것은 11:14 이후 몇 분뿐이다.
-- 기존 8건은 서로 다른 사건 3종류에 가깝다. 근본 원인이 있는 문제는 P-261235 하나만 평가했다.
+- 기존 8건은 서로 다른 사건 3종류에 가깝다. 근본 원인이 있는 문제는 P-261235와 P-261236 2건이다.
 
 ### 장애를 켜서 확인한 결과 (easyTravel problem-panel, KST)
 | 장애 | 켜 둔 시간 | 결과 |
@@ -111,10 +112,11 @@
 | DatabaseSlowdown | 19:05경부터 약 17분 | 문제 없음. JourneyService p95가 137ms에서 139~147ms로만 바뀜 |
 | JourneySearchError500 | 19:29경부터 약 16분 | 문제 없음. 오류 0건이며 이유는 확인하지 못함 |
 | CPULoad | 19:46~20:44경 (메트릭 기준) | P-261235. 시작 19:44, 종료 20:48. 노드 CPU 99.8%, 끈 뒤 10~18% |
-| LoginProblems | 21:03경부터 19분 넘게 | 19분 감시하는 동안 문제 없음. 21:04~21:21에 AuthenticationService 요청 47건 중 38건이 오류(켜기 전 0건) |
+| LoginProblems | 21:03~21:23경 (메트릭 기준) | 21:04~21:21에 AuthenticationService 요청 47건 중 38건이 오류(켜기 전 0건). 이미 열려 있던 P-261236의 근본 원인으로 표시됨 |
 
 - **P-261235는 원인을 스스로 찾는 평가가 아니다.** 분석 입력에 Davis의 근본 원인(`tomcat backend`)과 근거가 이미 들어 있었다. 확인된 것은 Claude가 그 원인을 메트릭으로 검증하고, 요청 증가·GC·배포를 제외하고, CPU 부하 장애를 켰는지 확인하라고 권한 것이다. 장애를 일부러 켰다는 사실은 입력에 없었다.
 - `rootCauseEntity`는 문제가 열린 뒤에 채워질 수 있다. 19:49:14의 목록 조회에서는 비어 있었고, 곧이어 시작한 분석의 입력에는 있었다.
-- LoginProblems는 오류가 분명한데도 문제가 열리지 않았다. 요청이 대체로 분당 1~3건으로 적어서일 수 있지만, 감지 설정은 확인하지 않았다.
-- 평가는 9건으로 마친다. 목표인 10건과 근본 원인이 있는 문제 5건에는 못 미친다. 근본 원인이 있는 문제가 새로 생기면 이어서 평가한다.
+- **P-261236은 LoginProblems만의 결과가 아니다.** 웹 앱 오류는 장애를 켜기 전인 20:50부터 늘었고, 문제 시작 시각도 20:58이다. Davis는 나중에 시작된 로그인 오류를 근본 원인으로 묶었다. Claude는 이 시각 차이를 찾아내 Davis의 근본 원인을 그대로 받아들이지 않았다.
+- **P-261236에서 놓친 것:** 재시작 직후 easyTravel 화면 쪽 서비스가 처음 수집되기 시작했다(`firstSeenTms` 20:45). 따라서 오류와 응답 시간의 증가는 성능 저하가 아니라 측정 대상이 늘어난 결과일 수 있다. Claude는 재시작은 찾았지만 이 가능성은 말하지 않았다. 재시작을 누가 했는지는 이 API로 알 수 없다.
+- 평가는 10건으로 마친다. 목표 건수는 채웠지만 근본 원인이 있는 문제는 5건 중 2건이다. 근본 원인이 있는 문제가 새로 생기면 이어서 평가한다.
 - **남은 약점:** CPU limit은 도구로 볼 수 있는데도 조회하지 않고 "확인하지 못한 것"에 적었다.
