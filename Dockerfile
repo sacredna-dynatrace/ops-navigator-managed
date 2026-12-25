@@ -1,23 +1,30 @@
 # Ops Navigator for Dynatrace Managed: screens, BFF and the Dynatrace Managed MCP server in one image.
 # Node 26: @dynatrace-oss/dynatrace-managed-mcp-server 2.x requires >=26.12.1.
-FROM node:26-bookworm-slim AS build
+FROM node:26-bookworm-slim AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY web/package.json web/
+
+# Run-time packages only. Installed on their own (in parallel with the build) because
+# `npm prune --omit=dev` after the build takes more than 10 minutes on the image file system.
+FROM manifests AS deps
+RUN npm ci --omit=dev --no-fund --no-audit
+
+FROM manifests AS build
 RUN npm ci --no-fund --no-audit
 COPY tsconfig.base.json ./
 COPY shared shared
 COPY server server
 COPY web web
-RUN npm run build && npm prune --omit=dev --no-fund --no-audit
+RUN npm run build
 
 FROM node:26-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules node_modules
+COPY --from=deps /app/node_modules node_modules
 COPY --from=build /app/shared/package.json shared/
 COPY --from=build /app/shared/dist shared/dist
 COPY --from=build /app/server/package.json server/
