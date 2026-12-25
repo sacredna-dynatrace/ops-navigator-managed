@@ -83,7 +83,7 @@ ops-navigator-managed/
 ├─ package.json                 # workspaces: web, server, shared
 ├─ docs/
 │  ├─ design.md                 # 이 문서
-│  └─ managed-api-notes.md      # (Step 1부터) 실측 노트 — 원본 dynatrace-query-notes.md의 Managed판
+│  └─ managed-api-notes.md      # 실측 노트 — 원본 dynatrace-query-notes.md의 Managed판
 ├─ config/
 │  ├─ app.example.yaml          # BFF 설정 예시 (§9)
 │  └─ dt-config.example.yaml    # MCP 서버 설정 예시
