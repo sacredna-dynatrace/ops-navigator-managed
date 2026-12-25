@@ -229,3 +229,126 @@
 .ai-ask { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; border-top: 1px solid var(--dashboard-line); }
 .ai-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ai-ask > button { align-self: flex-end; }
+.map-state { margin: 0 22px 16px; padding: 28px 16px; border: 1px dashed var(--dashboard-line); border-radius: 6px; color: var(--dashboard-muted); font-size: 13px; text-align: center; }
+.entity-link { display: inline-flex; align-items: center; gap: 6px; align-self: start; margin-top: 12px; padding: 6px 10px; border: 1px solid var(--ops-info-border); border-radius: 5px; background: var(--ops-info-bg); color: var(--ops-link); font-size: 12px; font-weight: 600; text-decoration: none; }
+.entity-link:hover, .entity-link:focus-visible { border-color: var(--ops-info-border-strong); background: var(--ops-info-bg-strong); }
+.entity-link svg { width: 14px; height: 14px; }
+.virtual-note { margin: 12px 0 0; color: var(--dashboard-muted); font-size: 12px; line-height: 1.5; }
+
+/* Service flow: a request's path by call depth. The canvas keeps its size and scrolls sideways. */
+/* The start picker sits beside the title; the selected node's details float over the graph's right edge. */
+.flow-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 18px 22px 0; }
+.flow-title h2 { margin: 0; font-size: 16px; }
+.flow-title > h2 + * { min-width: 260px; max-width: 520px; }
+/* Full screen's copy of the page's refresh control: on one line, at the right end, with the changing text on the outside so nothing moves. */
+.flow-refresh { margin-left: 10px; }
+.flow-title > h2 + * + .flow-refresh { margin-left: auto; }
+/* Zoom sits at the right end of the title line, where it neither covers the graph nor adds a row. */
+.flow-zoom { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+/* Full screen after the zoom; at the right end of its own when there is no zoom. */
+.flow-full { margin-left: auto; }
+.flow-zoom + .flow-full { margin-left: 4px; }
+.flow-zoom .flow-zoom-reset { min-width: 64px; justify-content: center; font-variant-numeric: tabular-nums; }
+.flow-refresh .refresh-now { display: contents; }
+.flow-refresh .refresh-updated { position: static; order: -1; margin-right: 8px; }
+.flow-panel .flow-title + .panel-heading { padding-top: 6px; }
+.flow-start-meta { margin-left: 6px; color: var(--dashboard-muted); font-size: 11px; }
+/*
+ * The details panel takes its own column and the graph re-fits into what is left (both canvases
+ * measure their width), so a deep flow's last column is never under the panel. Below 1100 px the
+ * panel drops under the graph instead of squeezing it.
+ */
+.flow-stage { display: flex; align-items: flex-start; gap: 12px; }
+.flow-stage-main { flex: 1 1 auto; min-width: 0; }
+.flow-stage > .flow-details { flex: none; min-height: 0; width: 340px; margin: 4px 14px 12px 0; position: sticky; top: 8px; max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 8px 24px rgba(15, 23, 42, .12); }
+@media (max-width: 1100px) { .flow-stage { flex-direction: column; align-items: stretch; } .flow-stage > .flow-details { position: static; width: auto; margin: 0 14px 12px; max-height: none; } }
+.flow-stage > .flow-details .panel-heading { flex-wrap: nowrap; padding: 14px 16px 6px; }
+.flow-stage > .flow-details .panel-heading h2 { font-size: 14px; overflow-wrap: anywhere; }
+.flow-stage > .flow-details .flow-detail-body { grid-template-columns: 1fr; gap: 12px; padding: 0 16px 14px; }
+.flow-detail-body { display: grid; grid-template-columns: minmax(220px, 1.2fr) minmax(160px, 1fr) minmax(160px, 1fr); gap: 4px 28px; padding-top: 4px; }
+.flow-detail-rate { display: block; margin-top: 8px; font-size: 22px; }
+.flow-detail-sub { display: block; margin-top: 4px; color: var(--dashboard-muted); font-size: 12px; }
+.flow-relations { max-height: 230px; overflow-y: auto; }
+.flow-panel { max-width: 1440px; margin: 0 auto; min-height: 420px; min-width: 0; }
+/* Full screen: over the whole app frame, under the overlays (Strato draws those at 20). The heading keeps its size and the canvas takes the rest. */
+.flow-panel.is-full { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; max-width: none; margin: 0; border: 0; border-radius: 0; overflow: auto; overscroll-behavior: contain; }
+.flow-panel.is-full > .flow-title, .flow-panel.is-full > .panel-heading { flex: none; }
+.flow-panel.is-full > .query-message { flex: none; max-width: none; margin: 12px 22px 0; }
+.flow-panel.is-full .flow-stage { flex: 1 1 auto; align-items: stretch; min-height: 260px; }
+.flow-panel.is-full .flow-stage-main { display: flex; flex-direction: column; min-height: 0; }
+.flow-panel.is-full .flow-scroll { flex: 1 1 0; min-height: 0; max-height: none; overscroll-behavior: contain; }
+.flow-panel.is-full .flow-details { position: static; max-height: none; }
+@media (max-width: 1100px) { .flow-panel.is-full .flow-details { flex: 0 1 auto; max-height: 40%; } }
+/* Two fixed rows - the legend, then the controls - rather than one row that wraps wherever it runs out. */
+.flow-panel-tools { display: flex; flex: 1 1 100%; flex-direction: column; align-items: flex-start; gap: 10px; }
+.flow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.flow-scroll { overflow: auto; max-height: calc(100vh - 160px); padding: 0 0 12px; }
+.flow-canvas { display: block; user-select: none; }
+.flow-scroll.is-pannable { cursor: grab; }
+.flow-scroll.is-pannable:active { cursor: grabbing; }
+.flow-column-label { fill: var(--dashboard-muted); font-size: 10.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+.flow-hidden { fill: var(--dashboard-muted); font-size: 10.5px; }
+.flow-box { fill: var(--dashboard-surface); stroke: var(--dashboard-line); stroke-width: 1.2; }
+.flow-node { cursor: pointer; transition: opacity .2s; }
+.flow-node:hover .flow-box { filter: drop-shadow(0 2px 4px rgb(15 23 42 / 18%)); }
+.flow-node.is-selected .flow-box { stroke-width: 2.2; }
+.flow-node.is-failing .flow-box { stroke-width: 1.8; }
+.flow-node.is-unknown .flow-box { stroke-dasharray: 4 3; fill: var(--ops-subtle); }
+.flow-node.is-dimmed, .flow-edge.is-dimmed { opacity: .22; }
+.flow-node:focus-visible { outline: none; }
+.flow-node:focus-visible .flow-box { stroke: var(--active); stroke-width: 2.2; }
+.flow-name { fill: var(--dashboard-ink); font-size: 11.5px; font-weight: 600; }
+.flow-meta { fill: var(--dashboard-muted); font-size: 10px; }
+.flow-more { fill: var(--dashboard-muted); font-size: 10px; font-weight: 700; text-anchor: end; }
+.flow-edge { transition: opacity .2s; }
+.flow-edge path { fill: none; stroke: var(--ops-edge-mid); stroke-width: 1.4; }
+.flow-edge.is-back path { stroke-dasharray: 4 4; }
+/* Many calls: thin, faint and still until a node's path is lit; calls into a red service stay readable. */
+.flow-edge.is-quiet path { stroke: var(--ops-edge-quiet); stroke-width: .9; opacity: .3; }
+.flow-edge.is-quiet.is-failing path { stroke: var(--status-problem); stroke-width: 1.2; opacity: .5; }
+.flow-edge.is-failing path { stroke: #f2a3b3; }
+.flow-edge.is-active path { stroke: var(--active); stroke-width: 2; }
+/* Dashes march from caller to callee; the inline animation-duration follows the callee's traffic. */
+.flow-edge .flow-stream { stroke: var(--tier-service); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 9 15; opacity: .75; animation: flow-dash 1.6s linear infinite; }
+.flow-edge.is-failing .flow-stream { stroke: var(--status-problem); }
+.flow-edge.is-active .flow-stream { stroke: var(--active); opacity: 1; stroke-width: 3; }
+.flow-particle { fill: var(--active); }
+.flow-edge.is-failing .flow-particle { fill: var(--status-problem); }
+/* Offset equals one dash + one gap, so the loop restarts exactly where it began. */
+@keyframes flow-dash { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) { .flow-edge .flow-stream { animation: none; } .flow-particle { display: none; } }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--dashboard-muted); font-size: 11px; }
+.flow-legend span { display: inline-flex; align-items: center; gap: 5px; }
+/* Swatches copy the canvas: a node's left bar, and a call line with its streaming dashes. */
+/* Overview: every service as a small block, calls faint until a path is lit. */
+.flow-overview-edges path { fill: none; vector-effect: non-scaling-stroke; stroke: var(--ops-edge-quiet); stroke-width: .7; opacity: .2; }
+.flow-overview-edges.is-lit path { stroke: var(--active); stroke-width: 1.3; opacity: .85; }
+.flow-overview-edges.is-lit path.is-failing { stroke: var(--status-problem); }
+.flow-overview-edges.is-lit path.is-back { stroke-dasharray: 4 3; opacity: .6; }
+.flow-block { cursor: pointer; transition: opacity .15s; }
+.flow-block:hover rect, .flow-block:focus-visible rect { filter: brightness(1.15) drop-shadow(0 1px 2px rgb(15 23 42 / 30%)); }
+/* Their own highlight marks the focus; the default ring is drawn in canvas units and grew with the zoom. */
+.flow-block:focus, .flow-node:focus { outline: none !important; box-shadow: none !important; }
+.flow-block.is-dimmed { opacity: .14; }
+.flow-block-name { fill: #fff; font-size: 9.5px; font-weight: 600; pointer-events: none; }
+.flow-overview-count { fill: var(--dashboard-muted); }
+.flow-alert-control { display: flex; align-items: center; gap: 4px; }
+.flow-alert-threshold { width: 130px; }
+/* The unit shrinks along with the input, whose own default width squeezed "%" and "ms" to 8 px at any
+   width tried. From zero, the input grows into what the unit leaves. */
+.flow-alert-threshold input { width: 0; }
+.flow-legend .flow-swatch { display: inline-block; width: 4px; height: 13px; border-radius: 2px; }
+.flow-legend .flow-swatch.is-unknown { outline: 1px dashed var(--dashboard-muted); outline-offset: 1px; }
+.flow-legend-divider { width: 1px; height: 12px; background: var(--dashboard-line); }
+.flow-legend i { display: inline-block; width: 22px; height: 2px; background: repeating-linear-gradient(90deg, var(--tier-service) 0 6px, transparent 6px 10px), var(--ops-edge-mid); }
+.flow-legend i.is-idle { background: var(--ops-edge-mid); }
+.flow-legend i.is-failing { background: repeating-linear-gradient(90deg, var(--status-problem) 0 6px, transparent 6px 10px), var(--ops-edge-mid); }
+.flow-legend i.is-quiet-failing { background: var(--status-problem); opacity: .6; }
+.flow-legend i.is-lit { background: repeating-linear-gradient(90deg, var(--active) 0 6px, transparent 6px 10px), var(--ops-edge-mid); }
+.flow-legend i.is-back { height: 0; background: none; border-top: 2px dashed var(--ops-edge-mid); }
+.flow-restart { margin-top: 10px; }
+.flow-relations { margin: 6px 0 14px; padding: 0; list-style: none; font-size: 12px; }
+.flow-relations li { padding: 2px 0; }
+.flow-relations button { padding: 0; border: 0; background: none; color: var(--ops-link); cursor: pointer; font-size: 12px; text-align: left; }
+.flow-relations button:hover { text-decoration: underline; }
+@media (max-width: 1100px) { .flow-detail-body { grid-template-columns: 1fr; } }

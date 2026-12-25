@@ -120,3 +120,18 @@
 - **P-261236에서 놓친 것:** 재시작 직후 easyTravel 화면 쪽 서비스가 처음 수집되기 시작했다(`firstSeenTms` 20:45). 따라서 오류와 응답 시간의 증가는 성능 저하가 아니라 측정 대상이 늘어난 결과일 수 있다. Claude는 재시작은 찾았지만 이 가능성은 말하지 않았다. 재시작을 누가 했는지는 이 API로 알 수 없다.
 - 평가는 10건으로 마친다. 목표 건수는 채웠지만 근본 원인이 있는 문제는 5건 중 2건이다. 근본 원인이 있는 문제가 새로 생기면 이어서 평가한다.
 - **남은 약점:** CPU limit은 도구로 볼 수 있는데도 조회하지 않고 "확인하지 못한 것"에 적었다.
+
+## 13. 서비스 흐름의 데이터 (2026-12-25)
+- `type(SERVICE)` 목록은 `from`을 따른다. 서비스 수는 최근 30분 29개, 2시간 31개, 24시간 33개, 7일 35개이고, 호출 관계는 각각 39, 41, 42, 46개다. 조회에는 0.07~0.2초가 걸렸다.
+- `metrics/query`에 `resolution=Inf`를 주면 서비스마다 구간 전체의 값 하나가 온다. 응답의 `dataPointCountRatio`와 `dimensionCountRatio`는 API 한도를 얼마나 썼는지를 나타낸다.
+- **MCP와 대조:** 11:02~13:02 UTC에서 서비스 3개의 값이 `/api/topology/flow`와 정확히 같다.
+
+| 서비스 | 요청 | 실패 | 실패율 | p95 |
+|---|---|---|---|---|
+| BrokerService | 2,690 | 644 | 23.9% | 35.3 ms |
+| AuthenticationService | 810 | 42 | 5.2% | 15.3 ms |
+| `:9079` | 7,244 | 0 | 0% | 577.7 ms |
+
+- 서비스 종류는 WEB_REQUEST_SERVICE, WEB_SERVICE, BACKGROUND_ACTIVITY, DATABASE_SERVICE, CUSTOM_SERVICE가 나왔다.
+- `builtin:apps.web.actionDuration.load.browser`의 단위는 µs가 아니라 **ms**다. 서비스 응답 시간은 µs다.
+- 합성한 서비스 600개(호출 단계 6개)도 개요와 "Fit to width"에서 오류 없이 그려졌다. 화면만 확인한 것이고 API 조회 시간은 포함하지 않는다.

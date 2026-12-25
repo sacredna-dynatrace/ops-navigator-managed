@@ -12,10 +12,11 @@ import type { DtClient } from "./client.js";
 type Relationships = Record<string, { id: string; type: string }[]>;
 type ApiService = {
   entityId: string; displayName?: string; properties?: { serviceType?: string };
-  fromRelationships?: Relationships; toRelationships?: Relationships; tags?: { stringRepresentation?: string }[];
+  fromRelationships?: Relationships; toRelationships?: Relationships; tags?: { stringRepresentation?: string }[]; managementZones?: { name?: string }[];
 };
 
-export type Topology = { services: Map<string, ServiceInfo>; frontendNames: Map<string, string>; truncated: Truncation[] };
+export type TopologyService = ServiceInfo & { zones: string[] };
+export type Topology = { services: Map<string, TopologyService>; frontendNames: Map<string, string>; truncated: Truncation[] };
 
 const SERVICE_CAP = 5000;
 const FRONTEND_CAP = 1000;
@@ -25,11 +26,11 @@ const PAGE_SIZE = 500;
 const PLACED_FROM = ["runsOn", "runsOnHost", "runsOnProcessGroupInstance", "isServiceOfProcessGroup", "isServiceOf"];
 const PLACED_TO = ["isNamespaceOfService", "isClusterOfService"];
 
-export const readTopology = async (dt: DtClient, days: number): Promise<Topology> => {
+export const readTopology = async (dt: DtClient, window: { from: string; to?: string }): Promise<Topology> => {
   const list = <T>(type: string, cap: number, fields?: string) =>
-    dt.pages<T>("/api/v2/entities", { entitySelector: `type(${type})`, from: `now-${days}d`, pageSize: PAGE_SIZE, fields }, "entities", cap);
+    dt.pages<T>("/api/v2/entities", { entitySelector: `type(${type})`, ...window, pageSize: PAGE_SIZE, fields }, "entities", cap);
   const [services, ...frontends] = await Promise.all([
-    list<ApiService>("SERVICE", SERVICE_CAP, "+fromRelationships,+toRelationships,+properties.serviceType,+tags"),
+    list<ApiService>("SERVICE", SERVICE_CAP, "+fromRelationships,+toRelationships,+properties.serviceType,+tags,+managementZones"),
     ...["APPLICATION", "MOBILE_APPLICATION", "CUSTOM_APPLICATION"].map((type) => list<{ entityId: string; displayName?: string }>(type, FRONTEND_CAP)),
   ]);
   return {
@@ -42,7 +43,7 @@ export const readTopology = async (dt: DtClient, days: number): Promise<Topology
   };
 };
 
-const toService = (item: ApiService): ServiceInfo => {
+const toService = (item: ApiService): TopologyService => {
   const ids = (relationships: Relationships | undefined, names: string[]) => [...new Set(names.flatMap((name) => (relationships?.[name] ?? []).map((entity) => entity.id)))];
   const callers = ids(item.toRelationships, ["calls"]);
   return {
@@ -51,6 +52,7 @@ const toService = (item: ApiService): ServiceInfo => {
     frontends: callers.filter(isFrontend),
     runsOn: [...ids(item.fromRelationships, PLACED_FROM), ...ids(item.toRelationships, PLACED_TO)],
     tags: (item.tags ?? []).flatMap((tag) => (tag.stringRepresentation ? [tag.stringRepresentation] : [])),
+    zones: (item.managementZones ?? []).flatMap((zone) => (zone.name ? [zone.name] : [])),
   };
 };
 

@@ -12,7 +12,7 @@ const charWidth = (char: string) => (/[iljtf.,:;|!'()[\] \-/]/.test(char) ? 0.34
 export const fitting = (text: string, room: number) => {
   let used = 0;
   for (let index = 0; index < text.length; index += 1) {
-    used += charWidth(text[index]);
+    used += charWidth(text[index]!);
     if (used > room) return index;
   }
   return text.length;
@@ -28,7 +28,7 @@ export const nameLines = (name: string, room: number, lines: number): string[] =
     if (out.length >= lines - 1) return [...out, `${rest.slice(0, Math.max(1, fitting(rest, room - 0.8)))}…`];
     // One character further, to see a word that starts right after the cut.
     const breaks = [...rest.slice(0, chars + 1).matchAll(/[ ._\-/:]|[a-z0-9](?=[A-Z])/g)].map((match) => match.index + 1).filter((at) => at <= chars);
-    const last = breaks.length > 0 ? breaks[breaks.length - 1] : 0;
+    const last = breaks.at(-1) ?? 0;
     // An earlier break beats leaving a letter or two for the next line: "Proc / Controller", not
     // "ProcControlle / r".
     const cut = last >= chars / 2 || (last > 0 && rest.length - chars <= 3) ? last : chars;
@@ -43,7 +43,7 @@ export const nameLines = (name: string, room: number, lines: number): string[] =
  */
 export const nameInside = (name: string, room: number, lines: number): string[] => {
   const whole = nameLines(name, room, lines);
-  if (!whole[whole.length - 1].endsWith("…") || name.endsWith("…")) return whole;
+  if (!whole.at(-1)!.endsWith("…") || name.endsWith("…")) return whole;
   const before = whole.slice(0, -1);
   const rest = name.slice(before.join("").length).trimStart();
   const ending = (space: number) => rest.slice(rest.length - Math.max(1, fitting([...rest].reverse().join(""), space)));

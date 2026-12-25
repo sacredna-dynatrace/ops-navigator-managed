@@ -40,6 +40,6 @@ export class BlastRadius {
   }
 
   private topology(days: number): Promise<Topology> {
-    return this.topologies.get(String(days), () => readTopology(this.dt, days));
+    return this.topologies.get(String(days), () => readTopology(this.dt, { from: `now-${days}d` }));
   }
 }
