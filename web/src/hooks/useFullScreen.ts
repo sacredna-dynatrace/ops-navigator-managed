@@ -12,7 +12,10 @@ const leaveBrowserFullScreen = () => {
  * The whole document goes full screen, not the panel: selects and menus are drawn at the end of
  * the body, so a full-screen panel would leave them behind it, open but invisible.
  */
-export const useFullScreen = () => {
+/** Full screen as a view hands it down: it belongs to the view, so changing what the view shows does not leave it. */
+export type FullScreen = { isFull: boolean; toggle: () => void };
+
+export const useFullScreen = (): FullScreen => {
   const [isFull, setIsFull] = useState(false);
 
   const leave = useCallback(() => {

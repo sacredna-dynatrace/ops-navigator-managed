@@ -61,10 +61,10 @@ export const processLabel = (name: string): string => {
   const words = (profile === undefined ? bare : bare.replace(PROFILE, " ")).split(/\s+/).filter(Boolean);
   const inClass = (word: string) => (FILE_NAME.test(word) ? undefined : CLASS_NAME.exec(word)?.[1]);
   if (isSpringBoot && words.length > 0) {
-    const type = inClass(words[0]);
-    const label = type === undefined ? words[0] : type.replace(/(?<=.)(?:Spring)?(?:Boot)?Applicat(?:ion|io|i)?$/, "") || type;
+    const type = inClass(words[0]!);
+    const label = type === undefined ? words[0]! : type.replace(/(?<=.)(?:Spring)?(?:Boot)?Applicat(?:ion|io|i)?$/, "") || type;
     return profile ? `${label} ${profile}` : label;
   }
-  const type = words.length > 0 ? inClass(words[0]) : undefined;
+  const type = words.length > 0 ? inClass(words[0]!) : undefined;
   return type ? [type, ...words.slice(1)].join(" ") : name;
 };

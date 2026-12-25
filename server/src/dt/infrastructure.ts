@@ -9,29 +9,34 @@ type Refs = { id: string; type: string }[] | undefined;
 type Read<T> = { items: T[]; truncated: Truncation[] };
 
 const PAGE_SIZE = 500;
-const CAPS = { CLOUD_APPLICATION: 5000, PROCESS_GROUP: 10_000, HOST: 5000 } as const;
-const KINDS = { CLOUD_APPLICATION: "workloads", PROCESS_GROUP: "process groups", HOST: "hosts" } as const;
+const LISTS = {
+  HOST: { kind: "hosts", cap: 5000 }, PROCESS_GROUP: { kind: "process groups", cap: 10_000 }, PROCESS_GROUP_INSTANCE: { kind: "processes", cap: 20_000 },
+  KUBERNETES_CLUSTER: { kind: "clusters", cap: 1000 }, KUBERNETES_NODE: { kind: "Kubernetes nodes", cap: 5000 }, CLOUD_APPLICATION: { kind: "workloads", cap: 5000 },
+  CLOUD_APPLICATION_INSTANCE: { kind: "pods", cap: 20_000 }, CONTAINER_GROUP_INSTANCE: { kind: "containers", cap: 20_000 },
+} as const;
 
-const list = async <A, T>(dt: DtClient, type: keyof typeof CAPS, window: Window, fields: string, map: (item: A) => T): Promise<Read<T>> => {
-  const page = await dt.pages<A>("/api/v2/entities", { entitySelector: `type(${type})`, ...window, pageSize: PAGE_SIZE, fields }, "entities", CAPS[type]);
-  return { items: page.items.map(map), truncated: page.truncated ? [{ kind: KINDS[type], count: page.items.length, cap: CAPS[type] }] : [] };
+/** `map` gives no item for an entity the caller cannot place. */
+export const listEntities = async <A, T>(dt: DtClient, type: keyof typeof LISTS, window: Window, fields: string | undefined, map: (item: A) => T[]): Promise<Read<T>> => {
+  const { kind, cap } = LISTS[type];
+  const page = await dt.pages<A>("/api/v2/entities", { entitySelector: `type(${type})`, ...window, pageSize: PAGE_SIZE, fields }, "entities", cap);
+  return { items: page.items.flatMap(map), truncated: page.truncated ? [{ kind, count: page.items.length, cap }] : [] };
 };
 const ids = (refs: Refs) => (refs ?? []).map(({ id }) => id);
 
 export const readWorkloads = (dt: DtClient, window: Window) =>
-  list(dt, "CLOUD_APPLICATION", window, "+toRelationships.isPgOfCa,+properties.namespaceName", (item: { entityId: string; displayName?: string; properties?: { namespaceName?: string }; toRelationships?: { isPgOfCa?: Refs } }): WorkloadInfo =>
-    ({ id: item.entityId, name: item.displayName || item.entityId, namespace: item.properties?.namespaceName ?? "", processGroups: ids(item.toRelationships?.isPgOfCa) }));
+  listEntities(dt, "CLOUD_APPLICATION", window, "+toRelationships.isPgOfCa,+properties.namespaceName", (item: { entityId: string; displayName?: string; properties?: { namespaceName?: string }; toRelationships?: { isPgOfCa?: Refs } }): WorkloadInfo[] =>
+    [{ id: item.entityId, name: item.displayName || item.entityId, namespace: item.properties?.namespaceName ?? "", processGroups: ids(item.toRelationships?.isPgOfCa) }]);
 
 export const readProcessGroups = (dt: DtClient, window: Window) =>
-  list(dt, "PROCESS_GROUP", window, "+fromRelationships.runsOn,+toRelationships.isInstanceOf", (item: { entityId: string; displayName?: string; fromRelationships?: { runsOn?: Refs }; toRelationships?: { isInstanceOf?: Refs } }): ProcessGroupInfo =>
-    ({ id: item.entityId, name: item.displayName || item.entityId, hosts: ids(item.fromRelationships?.runsOn), processes: ids(item.toRelationships?.isInstanceOf) }));
+  listEntities(dt, "PROCESS_GROUP", window, "+fromRelationships.runsOn,+toRelationships.isInstanceOf", (item: { entityId: string; displayName?: string; fromRelationships?: { runsOn?: Refs }; toRelationships?: { isInstanceOf?: Refs } }): ProcessGroupInfo[] =>
+    [{ id: item.entityId, name: item.displayName || item.entityId, hosts: ids(item.fromRelationships?.runsOn), processes: ids(item.toRelationships?.isInstanceOf) }]);
 
 export const readHosts = (dt: DtClient, window: Window) =>
-  list(dt, "HOST", window, "+properties.monitoringMode", (item: { entityId: string; displayName?: string; properties?: { monitoringMode?: string } }): HostInfo =>
-    ({ id: item.entityId, name: item.displayName || item.entityId, monitoringMode: item.properties?.monitoringMode ?? "" }));
+  listEntities(dt, "HOST", window, "+properties.monitoringMode", (item: { entityId: string; displayName?: string; properties?: { monitoringMode?: string } }): HostInfo[] =>
+    [{ id: item.entityId, name: item.displayName || item.entityId, monitoringMode: item.properties?.monitoringMode ?? "" }]);
 
-type HealthRead<T> = { health: Map<string, T>; truncated: Truncation[] };
-const together = <T>(maps: Map<string, number>[], cut: boolean, kind: string, build: (id: string) => T): HealthRead<T> => {
+export type HealthRead<T> = { health: Map<string, T>; truncated: Truncation[] };
+export const together = <T>(maps: Map<string, number>[], cut: boolean, kind: string, build: (id: string) => T): HealthRead<T> => {
   const health = new Map([...new Set(maps.flatMap((map) => [...map.keys()]))].map((id) => [id, build(id)]));
   return { health, truncated: cut ? [{ kind, count: health.size, cap: health.size }] : [] };
 };
@@ -54,19 +59,29 @@ const POD_MINUTES = 10;
  * Pods are counted over the window's last minutes only. Over a longer one the API counts a replaced
  * pod and its successor both, so a single-pod deployment that restarted reads as two pods.
  */
-export const readWorkloadHealth = async (dt: DtClient, window: Window): Promise<HealthRead<WorkloadHealth>> => {
+export const readPodCounts = async (dt: DtClient, window: Window): Promise<HealthRead<{ pods: number; podsDesired: number | null }>> => {
   const by = ':splitBy("dt.entity.cloud_application")';
   const end = { from: new Date(Math.max(Date.parse(window.from), Date.parse(window.to) - POD_MINUTES * 60_000)).toISOString(), to: window.to };
-  const [usage, running, desired] = await Promise.all([
-    readPerEntity(dt, window, { cpu: `builtin:kubernetes.workload.cpu_usage${by}:sum`, memory: `builtin:kubernetes.workload.memory_working_set${by}:sum` }),
+  const [running, desired] = await Promise.all([
     readPerEntity(dt, end, { pods: `builtin:kubernetes.pods:filter(eq("pod_phase","Running"))${by}:sum` }),
     readPerEntity(dt, end, { pods: `builtin:kubernetes.workload.pods_desired${by}:sum` }),
   ]);
-  return together([usage.values.cpu, usage.values.memory, running.values.pods, desired.values.pods], usage.cut || running.cut || desired.cut, "workload metrics", (id) => ({
+  return together([running.values.pods, desired.values.pods], running.cut || desired.cut, "pod counts", (id) => ({
     // The metric has no series for a workload without a running pod.
     pods: Math.round(running.values.pods.get(id) ?? 0), podsDesired: desired.values.pods.get(id) ?? null,
-    cpu: usage.values.cpu.get(id) ?? null, memory: usage.values.memory.get(id) ?? null,
   }));
+};
+
+export const readWorkloadHealth = async (dt: DtClient, window: Window): Promise<HealthRead<WorkloadHealth>> => {
+  const by = ':splitBy("dt.entity.cloud_application")';
+  const [usage, counts] = await Promise.all([
+    readPerEntity(dt, window, { cpu: `builtin:kubernetes.workload.cpu_usage${by}:sum`, memory: `builtin:kubernetes.workload.memory_working_set${by}:sum` }),
+    readPodCounts(dt, window),
+  ]);
+  const { health, truncated } = together([usage.values.cpu, usage.values.memory, new Map([...counts.health.keys()].map((id) => [id, 0]))], usage.cut, "workload metrics", (id) => ({
+    pods: 0, podsDesired: null, ...counts.health.get(id), cpu: usage.values.cpu.get(id) ?? null, memory: usage.values.memory.get(id) ?? null,
+  }));
+  return { health, truncated: [...truncated, ...counts.truncated] };
 };
 
 export const readAppHealth = async (dt: DtClient, window: Window): Promise<HealthRead<AppHealth>> => {

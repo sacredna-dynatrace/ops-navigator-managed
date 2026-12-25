@@ -177,7 +177,7 @@
 @media (max-width: 920px) { .metric-strip { grid-template-columns: repeat(2, 1fr); } .metric-tile { border-bottom: 1px solid var(--dashboard-line); } }
 .filter-note { margin: 0 22px 8px; color: var(--dashboard-muted); font-size: 12px; }
 .filter-note a { color: var(--ops-link); }
-.flow-title.traffic-title > h2 + * { min-width: 0; max-width: none; }
+.flow-title.traffic-title > h2 + *, .flow-title.infra-title > h2 + * { min-width: 0; max-width: none; }
 .traffic-legend { justify-content: center; margin: 10px 0 14px; }
 .connection-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ops-row-line); font-size: 12px; }
 .connection-row button { overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ops-link); cursor: pointer; font-size: 12px; text-align: left; text-overflow: ellipsis; }
@@ -372,6 +372,17 @@
 .flow-block.is-dimmed { opacity: .14; }
 .flow-block-name { fill: #fff; font-size: 9.5px; font-weight: 600; pointer-events: none; }
 .flow-overview-count { fill: var(--dashboard-muted); }
+/* Infra map: servers, workloads or process groups as blocks inside a box per cluster, group or tag. */
+.infra-box { fill: var(--ops-subtle); stroke: var(--dashboard-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.infra-heading { fill: var(--dashboard-ink); font-weight: 600; }
+.infra-count { fill: var(--dashboard-muted); font-weight: 400; }
+.infra-count.is-red { fill: var(--status-problem); font-weight: 600; }
+.infra-container-use { display: block; color: var(--dashboard-muted); font-size: 11px; }
+.infra-container-use a { color: var(--ops-link); }
+.infra-container-use svg { width: 11px; height: 11px; margin-left: 3px; vertical-align: -1px; }
+.infra-track { fill: #fff; opacity: .3; }
+.infra-fill { fill: #fff; opacity: .95; }
+.infra-value { font-weight: 500; font-variant-numeric: tabular-nums; }
 .flow-alert-control { display: flex; align-items: center; gap: 4px; }
 .flow-alert-threshold { width: 130px; }
 /* The unit shrinks along with the input, whose own default width squeezed "%" and "ms" to 8 px at any

@@ -1,5 +1,5 @@
 /** Calls to the BFF. The browser never talks to Dynatrace or Anthropic directly. */
-import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, ProblemDetail, ProblemsResponse, PublicConfig, ServiceFlowResponse, TagsResponse, TrafficMapResponse, ZonesResponse } from "@opsnav/shared/api-types";
+import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, InfraMapResponse, ProblemDetail, ProblemsResponse, PublicConfig, ServiceFlowResponse, TagsResponse, TrafficMapResponse, ZonesResponse } from "@opsnav/shared/api-types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly conversationId?: string) {
@@ -58,6 +58,7 @@ export const api = {
   problem: (problemId: string) => getJson<ProblemDetail>(`/api/blast/problems/${encodeURIComponent(problemId)}`),
   blastGraph: (problemId: string) => getJson<BlastGraph>(`/api/blast/problems/${encodeURIComponent(problemId)}/graph`),
   serviceFlow: (window: { from: string; to: string }) => getJson<ServiceFlowResponse>(`/api/topology/flow?${new URLSearchParams(window)}`),
+  infraMap: (window: { from: string; to: string }) => getJson<InfraMapResponse>(`/api/topology/infra?${new URLSearchParams(window)}`),
   trafficMap: (window: { from: string; to: string }) => getJson<TrafficMapResponse>(`/api/topology/traffic?${new URLSearchParams(window)}`),
   aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
   latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),

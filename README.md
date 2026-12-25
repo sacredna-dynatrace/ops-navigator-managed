@@ -9,7 +9,7 @@ AI 분석은 **Claude(Anthropic API)**에 [Dynatrace Managed MCP 서버](https:/
 | 페이지 | 원본 | 이 앱 | 단계 |
 | --- | --- | --- | --- |
 | Blast radius | ✔ | Problems API로 다시 구현, "Claude로 분석" | Step 1 |
-| Topology | ✔ | 엔티티 관계와 Metrics API로 다시 구현, 노드 분석. 서비스 흐름과 트래픽 맵까지 구현됨 | Step 2 |
+| Topology | ✔ | 엔티티 관계와 Metrics API로 다시 구현, 노드 분석. 서비스 흐름, 트래픽 맵, Infra 맵까지 구현됨 | Step 2 |
 | Security | ✔ | 로그 API로 다시 구현할 수 있는지 PoC 후 결정 | Step 3 |
 | Automation, Starfield | ✔ | 제외 (워크플로, 트레이스 조회가 없음) | — |
 

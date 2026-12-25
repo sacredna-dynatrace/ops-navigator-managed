@@ -4,6 +4,7 @@
 
 import type { BlastLayout, BlastNode } from "./blastLayout.js";
 import type { EntityRef, Problem } from "./problem.js";
+import type { InfraMap } from "./infraMap.js";
 import type { TrafficMap } from "./trafficMap.js";
 
 export type CheckState = "ok" | "warn" | "error" | "off";
@@ -82,7 +83,8 @@ export type ServiceFlowResponse = {
   truncated: Truncation[];
 };
 
-/** The traffic map; `failed` and `truncated` as in the service flow. */
+/** The traffic map and the infra map; `failed` and `truncated` as in the service flow. */
+export type InfraMapResponse = InfraMap & { from: string; to: string; failed: { part: string; message: string }[]; truncated: Truncation[] };
 export type TrafficMapResponse = TrafficMap & { from: string; to: string; failed: { part: string; message: string }[]; truncated: Truncation[] };
 
 /** The languages an analysis can be asked for in. */
