@@ -52,7 +52,7 @@ export type RefreshControlProps = {
 };
 
 export const RefreshControl = ({ intervalMs, nextAt, refreshedAt, onIntervalChange, onRefresh, isRefreshing }: RefreshControlProps) => {
-  const selected = INTERVALS.find((interval) => interval.ms === intervalMs) ?? INTERVALS[0];
+  const selected = INTERVALS.find((interval) => interval.ms === intervalMs) ?? INTERVALS[0]!;
 
   return (
     <Flex alignItems="center" gap={4}>

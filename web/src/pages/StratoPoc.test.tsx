@@ -5,7 +5,7 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { AppRoot } from "@dynatrace/strato-components/core";
 import { StratoPoc } from "./StratoPoc";
 

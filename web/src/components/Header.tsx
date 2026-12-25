@@ -1,5 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { AppHeader } from "@dynatrace/strato-components/layouts";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
@@ -9,7 +9,7 @@ export const Header = () => {
   return (
     <AppHeader>
       <AppHeader.Navigation>
-        <AppHeader.Logo as={Link} to="/blast-radius" />
+        <AppHeader.Logo as={Link} to="/blast-radius" appIcon="/app-icon.svg" />
         <AppHeader.NavigationItem as={Link} to="/blast-radius">Blast radius</AppHeader.NavigationItem>
         <AppHeader.NavigationItem as={Link} to="/topology">Topology</AppHeader.NavigationItem>
         <AppHeader.NavigationItem as={Link} to="/security">Security</AppHeader.NavigationItem>
