@@ -15,6 +15,7 @@ import { readZones } from "./dt/zones.js";
 import { BlastRadius } from "./domain/blastRadius.js";
 import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
+import { topologyRoutes } from "./routes/topology.js";
 import { Analyst, type AnalystDeps } from "./ai/analyst.js";
 import type { McpStatus } from "./ai/mcp.js";
 import { missingTools } from "./ai/tools/registry.js";
@@ -70,7 +71,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     return reply.code(500).send({ error: "internal", message: "Internal error" });
   });
 
-  const blast = dt ? new BlastRadius(dt, linksTo(uiBaseOf(config)), config.managed.caps.problems) : null;
+  const links = linksTo(uiBaseOf(config));
+  const blast = dt ? new BlastRadius(dt, links, config.managed.caps.problems) : null;
   const analyst = deps.ai && blast
     ? new Analyst({ ...deps.ai, source: blast, ai: config.ai, log: (event, message) => app.log.info(event, message) })
     : null;
@@ -124,6 +126,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   });
 
   blastRoutes(app, blast);
+  topologyRoutes(app, dt && { dt, links, problemCap: config.managed.caps.problems });
   aiRoutes(app, analyst, () => aiOffReason() ?? "AI is off");
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");

@@ -23,10 +23,11 @@ const PAGE_SIZE = 500;
 /** A string inside a selector: `~` escapes. */
 export const quoted = (value: string) => `"${value.replace(/[~"]/g, "~$&")}"`;
 
-export type ProblemFilter = { from: string; to: string; zone?: string | undefined; tags: string[] };
+export type ProblemFilter = { from: string; to: string; zone?: string | undefined; tags: string[]; /** Open problems only. */ open?: boolean };
 
 export const readProblems = async (dt: DtClient, links: Links, filter: ProblemFilter, cap: number): Promise<ProblemsResponse> => {
   const selector = [
+    ...(filter.open ? ['status("open")'] : []),
     ...(filter.zone ? [`managementZones(${quoted(filter.zone)})`] : []),
     // Several tags match any of them, as in the tag control.
     ...(filter.tags.length > 0 ? [`entityTags(${filter.tags.map(quoted).join(",")})`] : []),

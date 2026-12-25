@@ -54,6 +54,33 @@ export type ProblemDetail = {
 /** The rings, each node with its link into the Dynatrace UI. */
 export type BlastGraph = Omit<BlastLayout, "nodes"> & { nodes: (BlastNode & { link: string | null })[]; truncated: Truncation[] };
 
+/** One service over the window. Response times are in microseconds, as the metrics API reports them. */
+export type FlowHealth = { requests: number; failureRate: number; p50: number | null; p95: number | null };
+export type FlowService = {
+  id: string; name: string; type: string;
+  /** Ids of the services it calls. */
+  calls: string[];
+  tags: string[];
+  /** Names of the management zones it is in. */
+  zones: string[];
+  /** Null when it had no requests, or when `failed` says the metrics could not be read. */
+  health: FlowHealth | null;
+  link: string | null;
+};
+/** A web, mobile or custom application and the services it calls first. */
+export type FlowApp = { id: string; name: string; entries: string[]; link: string | null };
+export type ServiceFlowResponse = {
+  from: string;
+  to: string;
+  services: FlowService[];
+  apps: FlowApp[];
+  /** Every entity an open problem names as affected or as its root cause. */
+  problemIds: string[];
+  /** Parts that could not be read; the graph is drawn without them. */
+  failed: { part: string; message: string }[];
+  truncated: Truncation[];
+};
+
 /** The languages an analysis can be asked for in. */
 export type AnswerLanguage = "ko" | "en";
 

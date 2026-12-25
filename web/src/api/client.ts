@@ -1,5 +1,5 @@
 /** Calls to the BFF. The browser never talks to Dynatrace or Anthropic directly. */
-import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, ProblemDetail, ProblemsResponse, PublicConfig, TagsResponse, ZonesResponse } from "@opsnav/shared/api-types";
+import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, ProblemDetail, ProblemsResponse, PublicConfig, ServiceFlowResponse, TagsResponse, ZonesResponse } from "@opsnav/shared/api-types";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly conversationId?: string) {
@@ -57,6 +57,7 @@ export const api = {
   },
   problem: (problemId: string) => getJson<ProblemDetail>(`/api/blast/problems/${encodeURIComponent(problemId)}`),
   blastGraph: (problemId: string) => getJson<BlastGraph>(`/api/blast/problems/${encodeURIComponent(problemId)}/graph`),
+  serviceFlow: (window: { from: string; to: string }) => getJson<ServiceFlowResponse>(`/api/topology/flow?${new URLSearchParams(window)}`),
   aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
   latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),
   conversation: (id: string) => getJson<AiConversation>(`/api/ai/conversations/${id}`),

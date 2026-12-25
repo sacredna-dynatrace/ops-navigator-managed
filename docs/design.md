@@ -1,8 +1,8 @@
-# ops-navigator-managed 상세 설계안 (Step 0 · Step 1)
+# ops-navigator-managed 상세 설계안 (Step 0 · Step 1 · Step 2)
 
 - 작성일: 2026-12-23
 - 원본: `C:\tools\custom_apps\ops-navigator` (Dynatrace SaaS AppEngine 앱, app.version 1.0.139)
-- 상태: 승인됨 (2026-12-23). Step 0 완료, Step 1 진행 중 (2026-12-25). ✅ 표시는 원본 코드나 공식 문서로 확인한 사실, 🔍 표시는 PoC에서 실측으로 확정할 항목이다.
+- 상태: 승인됨 (2026-12-23). Step 0과 Step 1 완료, Step 2 진행 중 (2026-12-25). ✅ 표시는 원본 코드나 공식 문서로 확인한 사실, 🔍 표시는 PoC에서 실측으로 확정할 항목이다.
 
 ---
 
@@ -26,7 +26,7 @@ Dynatrace **Managed** 환경에서 ops-navigator의 핵심 분석 기능을 쓸 
 |---|---|---|
 | **Step 0** | 저장소 골격, BFF, Managed API 연결, MCP 연결, Strato 단독 렌더링 검증 | ✔ |
 | **Step 1** | Blast radius 전체와 Claude 문제 분석(MCP 도구 사용) | ✔ |
-| Step 2 | Topology와 노드 분석 | 개요만 (§11) |
+| **Step 2** | Topology와 노드 분석 | ✔ (§15) |
 | Step 3 | Security와 트리아지 DB | 개요만 (§11) |
 
 ---
@@ -132,7 +132,7 @@ ops-navigator-managed/
 
 ## 4. BFF API 명세
 
-모든 응답은 JSON이다. 시간은 ISO-8601 UTC 문자열이고, 시간 범위는 `from`과 `to` 쿼리로 받는다. Managed API 상대 표기(`now-2h`)도 허용한다.
+모든 응답은 JSON이다. 시간은 ISO-8601 UTC 문자열이고, 시간 범위는 `from`과 `to` 쿼리로 받는다. Managed API 상대 표기(`now-2h`)도 허용한다(`/api/topology/*`는 제외, §15.2).
 
 ### 4.1 공통
 | 메서드 | 경로 | 설명 |
@@ -237,10 +237,10 @@ event: error          data: {"code":"budget_exceeded","message":"…"}
 | `dt.kubernetes.container.limits_memory` / `requests_memory` | `builtin:kubernetes.workload.limits_memory` / `requests_memory` 🔍 | |
 | `dt.kubernetes.pods`, `workload.pods_desired` | `builtin:kubernetes.pods`, `builtin:kubernetes.workload.pods_desired` 🔍 | |
 | `dt.kubernetes.node.cpu_allocatable` / `memory_allocatable` | `builtin:kubernetes.node.cpu_allocatable` / `memory_allocatable` 🔍 | |
-| `dt.frontend.request.count`, `error.count`, `request.duration`, `user_action.duration` | `builtin:apps.web.*` 계열 🔍 | RUM 키는 이름 차이가 커서 Step 2에서 일괄 확정 |
+| `dt.frontend.request.count`, `error.count`, `request.duration`, `user_action.duration` | `builtin:apps.web.*` 계열 🔍 | 키가 있는 것은 확인함. 뜻이 원본과 같은지는 쓰는 화면에서 확인 (§15.4) |
 | `dt.frontend.session/user.active.estimated_count` | `builtin:apps.web.activeSessions` 계열 🔍 | 〃 |
 
-Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계뿐이고 **메트릭은 쓰지 않는다**. 메트릭 매핑을 완전히 확정하는 일은 Step 2의 완료 조건이다.
+Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계뿐이고 **메트릭은 쓰지 않는다**. 키 확인 결과는 §15.4에 있다.
 
 ### 5.3 딥링크 (`server/src/dt/links.ts`)
 원본 `TileLinks.ts`는 SaaS 앱 경로(`/ui/apps/dynatrace.services/...`)를 쓴다. 이를 클래식 UI 해시 경로로 바꾼다. 🔍 대상 Managed 버전에서 각 경로가 열리는지 확인한다.
@@ -563,8 +563,8 @@ ai:
 
 ---
 
-## 11. Step 2 · 3 개요 (다음 설계 범위)
-- **Step 2 Topology:** 트래픽 맵(애플리케이션 → 서비스 → 워크로드/프로세스 그룹 → 호스트), Infra 맵, 서비스 흐름.
+## 11. Step 2 · 3 개요
+- **Step 2 Topology:** 트래픽 맵(애플리케이션 → 서비스 → 워크로드/프로세스 그룹 → 호스트), Infra 맵, 서비스 흐름. 상세 설계는 **§15**에 있다.
   - edge별 트래픽량은 Managed API로 얻기 어려우므로, 호출되는 쪽 서비스의 요청 수로 표시하거나 생략한다. 🔍
   - NodeAnalyze는 근거 수집을 metrics와 MCP로 다시 쓰고, 트레이스 근거는 제외한다. 이어 묻기에는 MCP 도구를 쓴다.
   - forecast(Davis Analyzer)는 제외한다.
@@ -608,3 +608,56 @@ ai:
 4. **LB + IAP:** 인스턴스 그룹을 백엔드로 둔 HTTPS LB(관리형 인증서)를 만들고 IAP를 켠다. 접근을 허용할 사용자와 그룹에 `IAP-secured Web App User`를 준다. 헬스체크는 `/api/health/live`.
 5. **방화벽:** `35.191.0.0/16`, `130.211.0.0/22` → tcp:8080만 허용한다.
 6. **설정:** `config/app.yaml`의 `auth.mode: iap`, `auth.iapAudience`를 설정한다.
+
+## 15. Step 2 상세 설계: Topology와 노드 분석 (2026-12-25)
+
+### 15.1 범위와 순서
+| PR | 내용 | 상태 |
+|---|---|---|
+| D | 공통 데이터(서비스 상태 지표, 시간 구간별 호출 관계)와 **서비스 흐름** 화면. 메트릭 이름 확정 | 구현됨 |
+| E | **트래픽 맵**: 애플리케이션 → 서비스 → 워크로드·프로세스 그룹 → 호스트 | 예정 |
+| F | **Infra 맵**: 호스트와 그 위에서 실행되는 것, 자원 사용률 | 예정 |
+| G | **노드 분석**: 고른 노드를 Claude가 분석. Step 1의 루프, 한도, 패널을 함께 쓴다 | 예정 |
+
+Management Zone과 태그 필터, Dynatrace 링크, 잘림 안내는 Step 1과 같은 방식으로 세 화면에 모두 넣는다.
+
+원본과 다른 점:
+- **호출별 요청 수가 없다.** Managed API는 "A가 B를 몇 번 불렀는지"를 주지 않는다. 선의 속도는 불리는 서비스가 **모든 호출자에게서 받은** 요청 수로 정하고, 범례에 그렇게 적는다.
+- 트레이스 근거와 forecast(Davis Analyzer)는 넣지 않는다.
+- 로그 근거는 기대하지 않는다. 대상 클러스터에서 지금까지 조회된 로그는 0건이다.
+- 세그먼트 대신 Management Zone으로 거른다.
+
+### 15.2 API
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/topology/flow?from&to` | 구간 안의 서비스, 호출 관계, 웹·모바일 앱, 서비스별 상태(`ServiceFlowResponse`) |
+
+- `from`과 `to`는 **ISO-8601 시각만** 받는다. `now-2h` 같은 상대 표기는 400이다. 답 하나를 만드는 조회 여러 개가 모두 같은 구간을 봐야 하기 때문이다.
+- 필터, 빨간색 기준, 배치는 브라우저가 처리한다. 값을 바꿔도 다시 조회하지 않는다.
+- 트래픽 맵, Infra 맵, 노드 분석의 경로는 해당 PR에서 정한다.
+
+### 15.3 데이터 매핑 (서비스 흐름)
+| 화면 | Managed API |
+|---|---|
+| 서비스와 호출 관계 | `GET /api/v2/entities` `type(SERVICE)`, 화면과 같은 `from`/`to`. `toRelationships.calls`를 뒤집어 "호출하는 서비스"로 바꾼다 |
+| 앱 → 진입 서비스 | 같은 관계에 섞여 있는 `APPLICATION`, `MOBILE_APPLICATION`, `CUSTOM_APPLICATION` |
+| 요청 수, 실패율, p50, p95 | `GET /api/v2/metrics/query`, `resolution=Inf` 한 번. 구간 전체의 값 하나씩이라 백분위수를 다시 평균 내지 않는다. 실패율은 실패 수 ÷ 요청 수로 계산한다 |
+| 열린 문제가 있는 서비스 | `GET /api/v2/problems` `status("open")`의 근본 원인과 영향 엔티티 |
+
+- Blast radius의 7일 스냅샷을 쓰지 않고 구간마다 다시 읽는다. 어제 사라진 서비스를 오늘의 흐름에 그리지 않기 위해서다.
+- 호출 관계를 읽지 못하면 요청 전체가 실패한다. 상태나 문제만 읽지 못하면 그래프는 그리고, 읽지 못한 부분을 `failed`에 담아 화면에 알린다.
+- 상한: 서비스 5,000개, 앱은 종류마다 1,000개. 넘거나 지표 API의 한도(`dataPointCountRatio`, `dimensionCountRatio`)에 닿으면 `truncated`로 알린다.
+
+### 15.4 메트릭 이름 확정
+§5.2의 셀렉터 31개가 모두 대상 클러스터에 있다(2026-12-25, `npm run check:metrics -w server`). `shared/src/metricMap.ts`에 확인됨으로 표시했다. 이 확인은 **키가 있는지**만 본다. 화면이 실제로 쓰는 값은 그 화면을 만들 때 Dynatrace 값과 대조한다. 서비스 지표는 PR D에서 대조했고, RUM 키는 원본과 뜻이 같은지 아직 확인하지 않았다.
+
+### 15.5 노드 분석에서 함께 고칠 것 (PR G)
+P-261236 평가에서 드러난 약점이다.
+1. 재시작 뒤 **처음 수집되기 시작한** 서비스를 성능 저하로 오해할 수 있다. 엔티티의 `firstSeenTms`를 근거로 준다.
+2. 도구 호출 25회를 효율적으로 쓰지 못한다. 자주 쓰는 지표는 첫 메시지에 미리 넣는다.
+
+### 15.6 완료 조건
+- 세 화면이 실제 데이터를 보여 주고, 표본 수치가 Dynatrace와 같다.
+- 노드 분석 몇 건의 품질과 비용을 기록한다. 건당 평균 $1 이하.
+- `build`, `lint`, `typecheck`, `test` 통과.
+- 대상 환경에는 호스트가 3대뿐이다. 큰 환경은 합성 데이터로만 확인할 수 있으며, 실제 대규모 환경에서의 조회 시간은 확인하지 못한 채로 남는다.

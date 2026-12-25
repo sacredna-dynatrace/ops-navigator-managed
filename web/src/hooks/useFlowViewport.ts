@@ -43,7 +43,7 @@ export const useFlowViewport = ({ zoom, onZoom, wheelZooms }: FlowZoom) => {
     const frame = frameRef.current;
     if (!frame) return undefined;
     const observer = new ResizeObserver(([entry]) => {
-      if (zoomRef.current === 1) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+      if (entry && zoomRef.current === 1) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
     });
     observer.observe(frame);
     return () => observer.disconnect();

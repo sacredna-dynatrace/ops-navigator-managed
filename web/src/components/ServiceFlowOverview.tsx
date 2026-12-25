@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { nameLines, zoomedText } from "./blockText";
+import { describeRate, pathThrough, serviceTypeLabel, type AlertRule, type FlowNode, type FlowRate, type ServiceFlowLayout } from "@opsnav/shared/serviceFlow";
+import { nameLines, zoomedText } from "../lib/blockText";
 import { useFlowViewport, type FlowZoom } from "../hooks/useFlowViewport";
 import { ACTIVE, STATUS } from "../theme/colors";
-import { accent, describeRate, pathThrough, serviceTypeLabel, type AlertRule, type FlowNode, type FlowRate, type ServiceFlowLayout } from "./ServiceFlowGraph";
+import { accent } from "./ServiceFlowGraph";
 
 /**
  * The whole flow on one screen, for tenants with too many services to read node by node. Tenant A
@@ -53,7 +54,7 @@ const groupsOf = (layout: ServiceFlowLayout): Group[] => {
     const nodes = [...(byDepth.get(depth) ?? [])].sort((a, b) => a.row - b.row);
     const label = layout.columnLabels.get(depth);
     if (label !== undefined || groups.length === 0) groups.push({ depth, label: label ?? "", short: shortLabel(label ?? ""), nodes });
-    else groups[groups.length - 1].nodes.push(...nodes);
+    else groups.at(-1)!.nodes.push(...nodes);
   }
   return groups;
 };

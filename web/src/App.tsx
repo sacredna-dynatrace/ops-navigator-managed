@@ -6,6 +6,7 @@ import { Header } from "./components/Header";
 import { BlastRadius } from "./pages/BlastRadius";
 import { Placeholder } from "./pages/Placeholder";
 import { StratoPoc } from "./pages/StratoPoc";
+import { Topology } from "./pages/Topology";
 
 export const App = () => {
   // The page's own colours follow Strato's theme (light/dark), as in the SaaS app.
@@ -20,7 +21,7 @@ export const App = () => {
       <Routes>
         <Route path="/" element={<Navigate to="/blast-radius" replace />} />
         <Route path="/blast-radius" element={<BlastRadius />} />
-        <Route path="/topology" element={<Placeholder title="Topology" step="Step 2" />} />
+        <Route path="/topology" element={<Topology />} />
         <Route path="/security" element={<Placeholder title="Security" step="Step 3" />} />
         <Route path="/poc" element={<StratoPoc />} />
         <Route path="*" element={<Navigate to="/blast-radius" replace />} />
