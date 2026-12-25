@@ -12,7 +12,7 @@ import { METRIC_MAP, metricKeyOf } from "@opsnav/shared/metricMap";
 import { ROOT_DIR, loadConfig } from "../config.js";
 import { DtClient, DtError } from "../dt/client.js";
 
-type Descriptor = { metricId: string; displayName?: string; unit?: string; dimensionDefinitions?: { key: string }[]; transformations?: string[] };
+type Descriptor = { metricId: string; displayName?: string; unit?: string; dimensionDefinitions?: { key: string }[]; aggregationTypes?: string[] };
 type Row = { dql: string; selector: string; found: boolean; unit?: string; dimensions?: string[]; percentile?: boolean; candidates?: string[]; error?: string };
 
 const config = loadConfig();
@@ -29,7 +29,7 @@ const rows: Row[] = await Promise.all(METRIC_MAP.map(async (entry): Promise<Row>
     return {
       dql: entry.dql, selector: entry.selector, found: true, unit: descriptor.unit,
       dimensions: descriptor.dimensionDefinitions?.map((d) => d.key),
-      percentile: entry.selector.includes(":percentile(") ? descriptor.transformations?.includes("percentile") ?? false : undefined,
+      percentile: entry.selector.includes(":percentile(") ? descriptor.aggregationTypes?.includes("percentile") ?? false : undefined,
     };
   } catch (error) {
     if (error instanceof DtError && error.status === 404) {
