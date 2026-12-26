@@ -4,13 +4,13 @@
 Managed에는 AppEngine, Grail/DQL, Workflows, Assist가 없습니다. 그래서 화면 데이터는 Managed Environment API v2로 가져오고,
 AI 분석은 **Claude(Anthropic API)**에 [Dynatrace Managed MCP 서버](https://github.com/dynatrace-oss/dynatrace-managed-mcp)를 도구로 붙여 처리합니다.
 
-> 상태: **Step 2 (Topology와 노드 분석)**까지 마쳤습니다. 단계별 범위와 설계는 [docs/design.md](docs/design.md)에 있습니다.
+> 상태: **Step 2 (Topology와 노드 분석)**까지 마쳤고 Step 3 (Security)을 만들고 있습니다. 단계별 범위와 설계는 [docs/design.md](docs/design.md)에 있습니다.
 
 | 페이지 | 원본 | 이 앱 | 단계 |
 | --- | --- | --- | --- |
 | Blast radius | ✔ | Problems API로 다시 구현, "Claude로 분석" | Step 1 |
 | Topology | ✔ | 엔티티 관계와 Metrics API로 다시 구현. 서비스 흐름, 트래픽 맵, Infra 맵, 고른 노드의 "Claude로 분석" | Step 2 |
-| Security | ✔ | 로그 API로 다시 구현할 수 있는지 PoC 후 결정 | Step 3 |
+| Security | ✔ | 로그 API로 다시 구현. 웹 공격·접근 거부·SSH 로그온 실패 신호와 처리 상태. S/W 수명주기와 Claude 분석은 예정 | Step 3 (진행 중) |
 | Automation, Starfield | ✔ | 제외 (워크플로, 트레이스 조회가 없음) | — |
 
 ## 구조
@@ -40,7 +40,7 @@ Node 24 이하에서도 화면과 BFF는 동작하지만 MCP 서버가 시작되
 
 | 토큰 | 스코프 | 쓰는 곳 |
 | --- | --- | --- |
-| 화면용 (`DT_API_TOKEN`) | `problems.read`, `entities.read`, `metrics.read`, `settings.read` | BFF가 화면 데이터를 읽을 때 |
+| 화면용 (`DT_API_TOKEN`) | `problems.read`, `entities.read`, `metrics.read`, `settings.read`, `logs.read`(Security 페이지) | BFF가 화면 데이터를 읽을 때 |
 | MCP용 (`DT_MCP_TOKEN`) | `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport` | Claude가 MCP로 조회할 때 |
 
 ### 2. 설정

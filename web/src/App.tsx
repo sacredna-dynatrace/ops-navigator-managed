@@ -4,7 +4,7 @@ import { useCurrentTheme } from "@dynatrace/strato-components/core";
 import { PageLayout } from "@dynatrace/strato-components/layouts";
 import { Header } from "./components/Header";
 import { BlastRadius } from "./pages/BlastRadius";
-import { Placeholder } from "./pages/Placeholder";
+import { Security } from "./pages/Security";
 import { StratoPoc } from "./pages/StratoPoc";
 import { Topology } from "./pages/Topology";
 
@@ -22,7 +22,7 @@ export const App = () => {
         <Route path="/" element={<Navigate to="/blast-radius" replace />} />
         <Route path="/blast-radius" element={<BlastRadius />} />
         <Route path="/topology" element={<Topology />} />
-        <Route path="/security" element={<Placeholder title="Security" step="Step 3" />} />
+        <Route path="/security" element={<Security />} />
         <Route path="/poc" element={<StratoPoc />} />
         <Route path="*" element={<Navigate to="/blast-radius" replace />} />
       </Routes>

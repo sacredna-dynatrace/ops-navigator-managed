@@ -4,16 +4,13 @@ import { z } from "zod";
 import { readServiceFlow, type FlowSource } from "../domain/serviceFlow.js";
 import { readTrafficMap } from "../domain/trafficMap.js";
 import { readInfraMap } from "../domain/infraMap.js";
-
-/** Fixed times only: every part of one answer has to cover the same window. */
-const Time = z.iso.datetime({ offset: true });
-const Window = z.object({ from: Time, to: Time }).refine(({ from, to }) => Date.parse(from) < Date.parse(to), "from must be before to");
+import { TimeWindow } from "./window.js";
 
 export const topologyRoutes = (app: FastifyInstance, source: FlowSource | null) => {
   const windowed = (path: string, read: (source: FlowSource, window: { from: string; to: string }) => Promise<unknown>) =>
     app.get(path, async (request, reply) => {
       if (!source) return reply.code(503).send({ error: "managed_api", message: "DT_API_TOKEN is not set" });
-      const input = Window.safeParse(request.query);
+      const input = TimeWindow.safeParse(request.query);
       if (!input.success) return reply.code(400).send({ error: "bad_request", message: z.prettifyError(input.error) });
       return read(source, input.data);
     });
