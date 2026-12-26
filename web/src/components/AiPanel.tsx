@@ -90,7 +90,7 @@ const Exchange = ({ exchange: { question, steps, answer }, running }: { exchange
   const calls = steps.filter((step) => step.kind === "tool").length;
   return <section className="ai-exchange" aria-busy={running}>
     {question !== null && <p className="ai-question">{question}</p>}
-    {(steps.length > 0 || running) && <details className="ai-steps" open={running && !answer}>
+    {(steps.length > 0 || running) && <details className={`ai-steps${answer ? " has-answer" : ""}`} open={running && !answer}>
       <summary>{running && !answer ? `조사 중… (조회 ${calls}건)` : `조사 과정 (조회 ${calls}건)`}</summary>
       <ol>{steps.map((step, index) => <Step key={index} step={step} />)}</ol>
     </details>}

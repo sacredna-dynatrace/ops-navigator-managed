@@ -259,7 +259,11 @@
 .ai-meta { margin: 0; color: var(--dashboard-muted); font-size: 11.5px; }
 .ai-exchange { display: flex; flex-direction: column; gap: 10px; }
 .ai-question { align-self: flex-end; max-width: 85%; margin: 6px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--ops-info-bg); color: var(--ops-info-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ai-steps summary { color: var(--dashboard-muted); cursor: pointer; font-size: 12px; }
+/* Stays in sight under the toolbar while its own answer is read; the next exchange's takes its place. */
+.ai-steps { position: sticky; top: 48px; z-index: 1; margin: -6px 0; padding: 6px 0; border-bottom: 1px solid var(--dashboard-line); background: var(--dt-colors-background-base-default, #fafafb); }
+/* While a run has no answer yet, the list is all there is: the panel scrolls it, and the count stays. */
+.ai-steps summary { position: sticky; top: 48px; padding: 2px 0; background: inherit; color: var(--dashboard-muted); cursor: pointer; font-size: 12px; }
+.ai-steps.has-answer ol { max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
 .ai-steps ol { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--dashboard-line); list-style: none; font-size: 12px; }
 .ai-steps li { overflow-wrap: anywhere; }
 .ai-steps code { color: var(--dashboard-muted); font-size: 11px; }
@@ -267,7 +271,8 @@
 .ai-error { margin: 0; padding: 10px 12px; border: 1px solid var(--ops-error-border); border-radius: 6px; background: var(--ops-error-bg); color: var(--ops-error-ink); }
 .ai-exchange :is(h1, h2, h3, h4) { margin: 14px 0 4px; font-size: 15px; line-height: 1.4; }
 .ai-ask { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; border-top: 1px solid var(--dashboard-line); }
-.ai-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+/* Its height (32px of buttons and the padding) is where .ai-steps sticks. The background is the sheet's. */
+.ai-toolbar { position: sticky; top: 0; z-index: 2; min-height: 48px; box-sizing: border-box; margin: -8px 0; padding: 8px 0; background: var(--dt-colors-background-base-default, #fafafb); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ai-ask > button { align-self: flex-end; }
 .map-state { margin: 0 22px 16px; padding: 28px 16px; border: 1px dashed var(--dashboard-line); border-radius: 6px; color: var(--dashboard-muted); font-size: 13px; text-align: center; }
 .entity-link { display: inline-flex; align-items: center; gap: 6px; align-self: start; margin-top: 12px; padding: 6px 10px; border: 1px solid var(--ops-info-border); border-radius: 5px; background: var(--ops-info-bg); color: var(--ops-link); font-size: 12px; font-weight: 600; text-decoration: none; }
