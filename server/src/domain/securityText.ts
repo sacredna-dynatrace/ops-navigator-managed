@@ -1,7 +1,7 @@
 /** Each signal's level and its fixed words: a meaning is fixed here once. From the SaaS app (legacy/ui/app/securitySignals.ts). */
-import type { SecCategory, SecKind, SecSeverity } from "@opsnav/shared/security";
+import type { LogKind, SecCategory, SecSeverity } from "@opsnav/shared/security";
 
-export const KINDS: Record<SecKind, { category: SecCategory; severity: SecSeverity; title: string; why: string; action: string }> = {
+export const KINDS: Record<LogKind, { category: SecCategory; severity: SecSeverity; title: string; why: string; action: string }> = {
   scanner_tool: {
     category: "web", severity: "high", title: "공격 도구 접근",
     why: "sqlmap, nikto, nuclei 같은 공격·스캔 도구의 User-Agent로 들어온 요청입니다.",

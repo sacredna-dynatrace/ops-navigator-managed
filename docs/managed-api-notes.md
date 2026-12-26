@@ -207,3 +207,22 @@
 | 민감 파일 탐색 | 외부 IP 여러 개가 `/.env`, `/.git/config`, `/.aws/credentials` 요청. 200이지만 크기가 862~898바이트로 기본 페이지와 같음 |
 
 - 401/403, sudo 거부, root 로그온은 이 환경에 없어 단위 테스트로만 확인했다.
+
+## 18. 실행 중인 S/W 버전 (2026-12-26)
+
+- 프로세스의 `properties.softwareTechnologies`에 `{type, edition, version}`이 있다. **같은 기술이 여러 번 나오고 버전은 그중 일부에만 있다**(예: .NET은 버전 없는 것 2개와 `8.0.18.0` 1개). 순서도 일정하지 않으므로 버전이 있는 항목을 골라야 한다.
+- Java는 `edition`에 공급사가 있다(`Eclipse Adoptium`, `Debian`). nginx 버전은 `nginx/1.29.0` 형태다.
+- 실행 파일 경로와 컨테이너 여부는 `properties.metadata`의 `EXE_PATH`, `CONTAINER_IMAGE_NAME`에 있다.
+- 호스트 OS는 `properties.osVersion`에 커널 버전과 함께 있다(`Container-Optimized OS 129 (kernel 6.12.114+)`).
+- 프로세스 144개와 호스트 3대를 읽어 판정하는 데 약 0.3초 걸렸다.
+
+이 환경에서 찾은 것(최근 2시간):
+
+| S/W | 지원 종료일 | 실행 중 |
+|---|---|---|
+| nginx 1.20 | 2022-05-24 | easyTravel `www` 1개 |
+| nginx 1.29 | 2026-05-13 | easyTrade 2개 |
+| .NET 8 | 2026-11-10 | easyTrade 3개(BrokerService, LoginService, Manager) |
+| Tomcat 9.0 | 2027-03-31 | easyTravel 3개 |
+
+- endoflife.date의 `/api/<제품>.json`은 `eol`이 날짜이거나 `false`(발표 전)다. `true`(끝났지만 날짜 모름)도 올 수 있어 건너뛴다. 23개 제품을 5초 안에 모두 받았다.

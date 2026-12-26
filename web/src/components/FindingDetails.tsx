@@ -23,6 +23,16 @@ export const TriageChip = ({ triage, finding }: { triage: Triage | undefined; fi
   return <Chip size="condensed" color={color}>{label}</Chip>;
 };
 
+/** What was counted: log lines or connections, processes, hosts. */
+export const countLabel = ({ count, lifecycle }: SecFinding) =>
+  !lifecycle ? `${count.toLocaleString()}건` : lifecycle.unit === "host" ? `${count.toLocaleString()}대` : `프로세스 ${count.toLocaleString()}개`;
+
+const eosLabel = ({ eos, daysLeft }: NonNullable<SecFinding["lifecycle"]>) => {
+  if (eos === null || daysLeft === null) return "확인되지 않음";
+  return `${eos} (${daysLeft < 0 ? `${(-daysLeft).toLocaleString()}일 지남` : daysLeft === 0 ? "오늘까지" : `${daysLeft}일 남음`})`;
+};
+
+const HOSTS_SHOWN = 30;
 const SHOWN = 8;
 /** The most frequent ones with their counts, and how many there are in all. */
 const CountedList = ({ items, total }: { items: Counted[]; total: number }) => {
@@ -67,6 +77,7 @@ export const FindingDetails = ({ finding, triage, onSave }: { finding: SecFindin
     }
   };
   const current = triage?.status ?? "new";
+  const { lifecycle } = finding;
   return <section className="security-details" aria-label="신호 상세">
     <header>
       <div className="security-details-title">
@@ -74,32 +85,36 @@ export const FindingDetails = ({ finding, triage, onSave }: { finding: SecFindin
         <h2>{finding.title}</h2>
         <TriageChip triage={triage} finding={finding} />
       </div>
-      <p className="security-subject">{finding.subject} · {finding.count.toLocaleString()}건 · {shortTime(finding.first)} ~ {shortTime(finding.last)}</p>
+      <p className="security-subject">{finding.subject} · {countLabel(finding)}{!lifecycle && ` · ${shortTime(finding.first)} ~ ${shortTime(finding.last)}`}</p>
     </header>
     <dl className="security-facts">
+      {lifecycle && <><dt>지원 종료일</dt><dd>{eosLabel(lifecycle)}</dd></>}
+      {lifecycle && lifecycle.versions.length > 0 && <><dt>버전</dt><dd>{lifecycle.versions.map(({ name, count }) => `${name} (${count.toLocaleString()}대)`).join(", ")}</dd></>}
       <dt>근거</dt><dd>{finding.why}</dd>
       <dt>조치</dt><dd>{finding.action}</dd>
-      <dt>호스트</dt><dd>{finding.hosts.map(({ name, link }, index) => <React.Fragment key={name}>{index > 0 && ", "}{link ? <a href={link} target="_blank" rel="noopener noreferrer">{name}</a> : name || "-"}</React.Fragment>)}</dd>
+      <dt>호스트</dt><dd>{finding.hosts.slice(0, HOSTS_SHOWN).map(({ name, link }, index) => <React.Fragment key={index}>{index > 0 && ", "}{link ? <a href={link} target="_blank" rel="noopener noreferrer">{name}</a> : name || "-"}</React.Fragment>)}{finding.hosts.length > HOSTS_SHOWN && ` 외 ${(finding.hosts.length - HOSTS_SHOWN).toLocaleString()}대`}</dd>
       {finding.ips.length > 0 && <><dt>출발지 IP</dt><CountedList items={finding.ips} total={finding.ipCount} /></>}
       {finding.accounts.length > 0 && <><dt>계정</dt><CountedList items={finding.accounts} total={finding.accountCount} /></>}
       {finding.paths.length > 0 && <><dt>경로</dt><CountedList items={finding.paths} total={finding.pathCount} /></>}
       {finding.statuses.length > 0 && <><dt>응답 코드</dt><dd>{finding.statuses.join(", ")}</dd></>}
-      <dt>로그</dt><dd>{finding.source || "-"}</dd>
+      <dt>{lifecycle ? "출처" : "로그"}</dt><dd>{finding.source || "-"}</dd>
     </dl>
-    <div className="security-evidence">
-      <p className="security-evidence-title"><strong>원본 로그</strong> <span className="security-note">최근 {finding.samples.length}건</span></p>
+    {finding.samples.length > 0 && <div className="security-evidence">
+      <p className="security-evidence-title"><strong>{lifecycle ? "프로세스" : "원본 로그"}</strong> <span className="security-note">{lifecycle ? `${finding.count.toLocaleString()}개 중 ${finding.samples.length}개` : `최근 ${finding.samples.length}건`}</span></p>
       <ol className="security-evidence-lines">
-        {finding.samples.map(({ at, host, line }, index) => <li key={index}><span className="security-evidence-meta">{shortTime(at)} · {host}</span><span className="security-evidence-content">{line}</span></li>)}
+        {finding.samples.map(({ at, host, line }, index) => <li key={index}><span className="security-evidence-meta">{at && `${shortTime(at)} · `}{host}</span><span className="security-evidence-content">{line}</span></li>)}
       </ol>
-    </div>
+    </div>}
     <div className="security-triage">
       <p className="security-triage-label">처리 상태</p>
-      <TextInput value={note} onChange={setNote} maxLength={1000} placeholder="메모 (선택): 차단 티켓, 담당자, 판단 근거" aria-label="처리 메모" />
+      <TextInput value={note} onChange={setNote} maxLength={1000} placeholder={lifecycle ? "메모 (선택): 업그레이드 예정일, 예외 사유, 담당자" : "메모 (선택): 차단 티켓, 담당자, 판단 근거"} aria-label="처리 메모" />
       <div className="security-triage-buttons">
         {TRIAGE_STATUSES.filter((status) => status !== "new" || current !== "new").map((status) => <Button key={status} size="condensed" variant={current === status ? "emphasized" : "default"} disabled={saving} onClick={() => void save(status)}>{TRIAGE[status].label}</Button>)}
       </div>
       {error && <p className="security-note" role="alert">저장하지 못했습니다: {error}</p>}
-      <p className="security-note">처리 상태는 모든 사용자에게 보입니다. 조치 완료·정상으로 둔 신호가 그 뒤에 또 잡히면 &quot;다시 발생&quot;으로 표시됩니다.</p>
+      <p className="security-note">처리 상태는 모든 사용자에게 보입니다. {lifecycle
+        ? "버전을 올리면 목록에서 저절로 사라집니다. 지원 종료 전에 조치 완료·정상으로 둔 항목은 종료일이 지나면 \"다시 발생\"으로 표시됩니다."
+        : "조치 완료·정상으로 둔 신호가 그 뒤에 또 잡히면 \"다시 발생\"으로 표시됩니다."}</p>
       <History findingKey={finding.key} at={triage?.at ?? ""} />
     </div>
   </section>;

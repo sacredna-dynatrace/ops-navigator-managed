@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AppRoot } from "@dynatrace/strato-components/core";
-import type { SecFinding, SecurityResponse, Triage, TriageChange } from "@opsnav/shared/security";
+import type { LifecycleResponse, SecFinding, SecurityResponse, Triage, TriageChange } from "@opsnav/shared/security";
 import { Security } from "./Security";
 
 const finding = (key: string, over: Partial<SecFinding> = {}): SecFinding => ({
@@ -13,9 +13,21 @@ const finding = (key: string, over: Partial<SecFinding> = {}): SecFinding => ({
 });
 const LOW = finding("probe", { kind: "probe_path", category: "web", severity: "low", title: "민감 파일 탐색", group: "" });
 
-const open = (data: Partial<SecurityResponse> = {}, triage: Record<string, Triage> = {}, url = "/security") => {
+const DOTNET = finding("net8", {
+  kind: "lifecycle_software", category: "lifecycle", title: "지원이 끝난 S/W", subject: ".NET 8", group: "", source: "OneAgent 기술 감지", count: 3, ips: [], ipCount: 0, accounts: [], accountCount: 0,
+  first: "", last: "2026-11-11T00:00:00.000Z", samples: [{ at: "", host: "node-1", line: "8.0.18 · BrokerService.dll" }],
+  lifecycle: { unit: "process", eos: "2026-11-10", daysLeft: -46, versions: [{ name: "8.0.18", count: 1 }] },
+});
+const LIFECYCLE: LifecycleResponse = {
+  from: "", to: "", findings: [], stats: { processes: 144, hosts: 3, excluded: 1 }, truncated: [],
+  reference: { source: "endoflife.date", asOf: "2026-12-26", failed: [], error: null, refreshing: false, canRefresh: true },
+};
+
+const open = (data: Partial<SecurityResponse> = {}, triage: Record<string, Triage> = {}, url = "/security", lifecycle: LifecycleResponse | Response = LIFECYCLE) => {
   const saved: { key: string; status: string; note: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/security/lifecycle/refresh") return Response.json({ ...LIFECYCLE.reference, error: "fetch failed" });
+    if (path === "/api/security/lifecycle") return lifecycle instanceof Response ? lifecycle.clone() : Response.json(lifecycle);
     if (init?.method === "POST") {
       const body = JSON.parse(String(init.body)) as { key: string; status: Triage["status"]; note: string };
       saved.push(body);
@@ -55,6 +67,28 @@ describe("Security", () => {
     open({}, { ssh: { status: "done", note: "", by: "kim", at: "2026-12-26T08:00:00.000Z" } }, "/security?finding=ssh");
     expect((await screen.findAllByText("다시 발생")).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /로그온 실패·특권 로그온/ }).textContent).toContain("1미처리");
+  });
+
+  it("shows software past its end of support with its date, versions and processes", async () => {
+    open({}, {}, "/security?finding=net8", { ...LIFECYCLE, findings: [DOTNET] });
+    const details = await screen.findByLabelText("신호 상세");
+    expect(details.textContent).toContain(".NET 8 · 프로세스 3개");
+    expect(details.textContent).toContain("2026-11-10 (46일 지남)");
+    expect(details.textContent).toContain("8.0.18 · BrokerService.dll");
+    fireEvent.click(screen.getByRole("button", { name: /S\/W 수명주기/ }));
+    expect(await screen.findByText("지원 종료일", { selector: "[role=columnheader] *, th *" })).toBeTruthy();
+  });
+
+  it("keeps the log signals when the software cannot be read, and says so", async () => {
+    open({}, {}, "/security", Response.json({ message: "502 from Managed" }, { status: 502 }));
+    expect(await screen.findByText(/실행 중인 S\/W를 읽지 못했습니다: 502 from Managed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /로그온 실패·특권 로그온/ }).textContent).toContain("1미처리");
+  });
+
+  it("says why new end-of-support dates did not come", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "종료일 새로 받기" }));
+    expect(await screen.findByText(/종료일을 새로 받지 못했습니다: fetch failed/)).toBeTruthy();
   });
 
   it("says what is missing", async () => {

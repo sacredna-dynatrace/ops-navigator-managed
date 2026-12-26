@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
-import type { SecurityResponse, TriageHistoryResponse, TriageResponse } from "@opsnav/shared/security";
+import type { LifecycleResponse, SecurityResponse, TriageHistoryResponse, TriageResponse } from "@opsnav/shared/security";
 import { DtClient } from "../dt/client.js";
 import { linksTo } from "../dt/links.js";
 import { LOG_CAP } from "../dt/logs.js";
+import { LifecycleDates } from "../domain/lifecycleDates.js";
 import { Store } from "../store/db.js";
 import { securityRoutes } from "./security.js";
 
@@ -25,7 +26,8 @@ const setup = (answer: (query: string, page: string | null) => object | Response
   const app = Fastify();
   app.decorateRequest("user", "");
   app.addHook("onRequest", async (request) => { request.user = "kim@example.com"; });
-  securityRoutes(app, { dt, links: linksTo("https://managed.example.com/e/env") }, new Store(":memory:"));
+  const store = new Store(":memory:");
+  securityRoutes(app, { dt, links: linksTo("https://managed.example.com/e/env") }, store, new LifecycleDates({ store, enabled: false }));
   return { app, queries };
 };
 const NOTHING = { results: [], totalCount: 0 };
@@ -64,6 +66,20 @@ describe("/api/security/signals", () => {
 
   it("refuses a window it cannot read", async () => {
     expect((await setup(() => NOTHING).app.inject("/api/security/signals?from=now-6h&to=now")).statusCode).toBe(400);
+  });
+});
+
+describe("/api/security/lifecycle", () => {
+  it("judges the last two hours' processes and hosts, and names the table", async () => {
+    const { app, queries } = setup(() => ({ entities: [], totalCount: 0 }));
+    const body = (await app.inject("/api/security/lifecycle")).json<LifecycleResponse>();
+    expect(body).toMatchObject({ findings: [], stats: { processes: 0, hosts: 0, excluded: 0 }, reference: { source: "bundled", canRefresh: false }, truncated: [] });
+    expect(queries.map((query) => query.get("entitySelector")).sort()).toEqual(["type(HOST)", "type(PROCESS_GROUP_INSTANCE)"]);
+    expect(Date.parse(body.to) - Date.parse(body.from)).toBe(2 * 3_600_000);
+  });
+
+  it("fetches no dates when the configuration turned it off", async () => {
+    expect((await setup(() => NOTHING).app.inject({ method: "POST", url: "/api/security/lifecycle/refresh" })).statusCode).toBe(409);
   });
 });
 

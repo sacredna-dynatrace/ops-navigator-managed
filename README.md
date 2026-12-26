@@ -10,7 +10,7 @@ AI 분석은 **Claude(Anthropic API)**에 [Dynatrace Managed MCP 서버](https:/
 | --- | --- | --- | --- |
 | Blast radius | ✔ | Problems API로 다시 구현, "Claude로 분석" | Step 1 |
 | Topology | ✔ | 엔티티 관계와 Metrics API로 다시 구현. 서비스 흐름, 트래픽 맵, Infra 맵, 고른 노드의 "Claude로 분석" | Step 2 |
-| Security | ✔ | 로그 API로 다시 구현. 웹 공격·접근 거부·SSH 로그온 실패 신호와 처리 상태. S/W 수명주기와 Claude 분석은 예정 | Step 3 (진행 중) |
+| Security | ✔ | 로그 API로 다시 구현. 웹 공격·접근 거부·SSH 로그온 실패 신호, S/W 수명주기(지원 종료일), 처리 상태. Claude 분석은 예정 | Step 3 (진행 중) |
 | Automation, Starfield | ✔ | 제외 (워크플로, 트레이스 조회가 없음) | — |
 
 ## 구조
@@ -53,6 +53,8 @@ cp config/dt-config.example.yaml config/dt-config.yaml
 ```
 
 `.env`, `config/app.yaml`, `config/dt-config.yaml`은 git에 올라가지 않습니다.
+
+Security 페이지는 S/W 지원 종료일을 1주일에 한 번 `https://endoflife.date`에서 받습니다. 제품 이름만 보내고 환경 정보는 보내지 않습니다. 나갈 수 없는 망이면 앱에 들어 있는 표를 쓰고, `config/app.yaml`의 `security.fetchLifecycle: false`로 끌 수 있습니다.
 
 ### 3. 실행
 

@@ -13,6 +13,7 @@ import { DtError, type DtClient } from "./dt/client.js";
 import { linksTo } from "./dt/links.js";
 import { readZones } from "./dt/zones.js";
 import { BlastRadius } from "./domain/blastRadius.js";
+import { LifecycleDates } from "./domain/lifecycleDates.js";
 import { readNodeEvidence } from "./domain/nodeEvidence.js";
 import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
@@ -38,6 +39,8 @@ export type AppDeps = {
   store: Store;
   /** Null when the AI is off or ANTHROPIC_API_KEY is not set. */
   ai: Pick<AnalystDeps, "client" | "mcp" | "alias"> | null;
+  /** Reaches endoflife.date; replaced in tests. */
+  fetch?: typeof fetch;
   webDist?: string;
   logger?: boolean | object;
 };
@@ -134,7 +137,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
   blastRoutes(app, blast);
   topologyRoutes(app, dt && { dt, links, problemCap: config.managed.caps.problems });
-  securityRoutes(app, dt && { dt, links }, deps.store);
+  securityRoutes(app, dt && { dt, links }, deps.store, new LifecycleDates({ store: deps.store, enabled: config.security.fetchLifecycle, fetch: deps.fetch, log: (message) => app.log.info(message) }));
   aiRoutes(app, analyst, () => aiOffReason() ?? "AI is off");
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");
