@@ -6,6 +6,7 @@ import { TRIAGE_STATUSES, triageState, type Counted, type SecFinding, type SecSe
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
 import { shortTime } from "../lib/shortTime";
+import { SignalAnalyze } from "./SignalAnalyze";
 
 const SEVERITY: Record<SecSeverity, { label: string; color: "critical" | "warning" | "neutral" }> = {
   high: { label: "높음", color: "critical" }, medium: { label: "중간", color: "warning" }, low: { label: "낮음", color: "neutral" },
@@ -60,7 +61,7 @@ const History = ({ findingKey, at }: { findingKey: string; at: string }) => {
 };
 
 /** One signal: why it is there, what to do, the log lines, and who handled it. */
-export const FindingDetails = ({ finding, triage, onSave }: { finding: SecFinding; triage: Triage | undefined; onSave: (status: TriageStatus, note: string) => Promise<void> }) => {
+export const FindingDetails = ({ finding, window, triage, onSave }: { finding: SecFinding; /** What the finding was read from. */ window: { from: string; to: string }; triage: Triage | undefined; onSave: (status: TriageStatus, note: string) => Promise<void> }) => {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +87,7 @@ export const FindingDetails = ({ finding, triage, onSave }: { finding: SecFindin
         <TriageChip triage={triage} finding={finding} />
       </div>
       <p className="security-subject">{finding.subject} · {countLabel(finding)}{!lifecycle && ` · ${shortTime(finding.first)} ~ ${shortTime(finding.last)}`}</p>
+      <SignalAnalyze finding={finding} window={window} />
     </header>
     <dl className="security-facts">
       {lifecycle && <><dt>지원 종료일</dt><dd>{eosLabel(lifecycle)}</dd></>}

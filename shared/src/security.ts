@@ -43,7 +43,7 @@ export type SecFinding = {
   /** Lifecycle: the day after support ended, "" before it. A state set earlier opens again then. */
   last: string;
   /** Raw log lines, newest first, at most SEC_SAMPLES. Lifecycle: processes (no time), at most SEC_LIST_CAP. */
-  samples: { at: string; host: string; line: string }[];
+  samples: { at: string; host: string; line: string; /** Of the process, for lifecycle. */ entityId?: string }[];
   why: string;
   action: string;
   /** Lifecycle only. `unit`: what `count` counts. `eos`: the last day of support (YYYY-MM-DD), null when not known; `versions` with their hosts. */

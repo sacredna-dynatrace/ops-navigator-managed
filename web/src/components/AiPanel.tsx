@@ -23,6 +23,8 @@ const TOOL_LABELS: Record<string, string> = {
   list_events: "이벤트 목록",
   get_event_details: "이벤트 상세",
   query_logs: "로그",
+  list_security_problems: "취약점 목록",
+  get_security_problem_details: "취약점 상세",
 };
 const toolLabel = (name: string) => { const short = name.replace(/^dynatrace_managed_/, ""); return TOOL_LABELS[short] ?? short; };
 
@@ -86,6 +88,9 @@ export const AiPanel = ({ subject, onClose }: { subject: AnalysisSubject; onClos
   </Sheet>;
 };
 
+/** An answer may quote a log line that an attacker wrote: an image in it must not make the browser call their server. */
+const withoutImages = (markdown: string) => markdown.replaceAll("![", "!\u200B[");
+
 const Exchange = ({ exchange: { question, steps, answer }, running }: { exchange: AiExchange; running: boolean }) => {
   const calls = steps.filter((step) => step.kind === "tool").length;
   return <section className="ai-exchange" aria-busy={running}>
@@ -94,7 +99,7 @@ const Exchange = ({ exchange: { question, steps, answer }, running }: { exchange
       <summary>{running && !answer ? `조사 중… (조회 ${calls}건)` : `조사 과정 (조회 ${calls}건)`}</summary>
       <ol>{steps.map((step, index) => <Step key={index} step={step} />)}</ol>
     </details>}
-    {answer && <Markdown>{answer}</Markdown>}
+    {answer && <Markdown>{withoutImages(answer)}</Markdown>}
   </section>;
 };
 

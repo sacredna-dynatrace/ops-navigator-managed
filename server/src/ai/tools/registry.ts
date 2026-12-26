@@ -27,7 +27,10 @@ export const ALLOWED_TOOLS: Record<Feature, readonly string[]> = {
     "query_logs",
   ),
   security: t(
+    "get_problem_details", "list_problems",
     "get_entity_details", "get_entity_relationships", "discover_entities",
+    "query_metrics_data", "get_metric_details", "list_available_metrics",
+    "list_events", "get_event_details",
     "query_logs",
     "list_security_problems", "get_security_problem_details",
   ),

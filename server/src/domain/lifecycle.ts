@@ -28,7 +28,7 @@ const runtimesOf = ({ technologies }: RuntimeProcess) => Object.keys(RUNTIME_NAM
   return [{ type, version: best?.version ?? "", edition: best?.edition || (entries.find(({ edition }) => edition)?.edition ?? "") }];
 });
 
-type Entry = { kind: LifecycleKind; product: string; cycle: string; isOs: boolean; fallback: boolean; group: string; hosts: Map<string, OsHost>; versions: Map<string, Set<string>>; processes: { host: string; line: string }[] };
+type Entry = { kind: LifecycleKind; product: string; cycle: string; isOs: boolean; fallback: boolean; group: string; hosts: Map<string, OsHost>; versions: Map<string, Set<string>>; processes: { host: string; line: string; entityId: string }[] };
 
 const words = (entry: Entry, table: LifecycleTable, asOf: string, now: number): (Pick<SecFinding, "severity" | "title" | "subject" | "why" | "action" | "last"> & { eos: string | null; daysLeft: number | null }) | null => {
   const { kind, product, cycle, isOs } = entry;
@@ -79,14 +79,14 @@ const LEVELS: SecSeverity[] = ["high", "medium", "low"];
 export const lifecycleFindings = (processes: RuntimeProcess[], hosts: OsHost[], { table, asOf, now, link }: { table: LifecycleTable; asOf: string; now: number; link: (id: string) => string | null }): { findings: SecFinding[]; excluded: number } => {
   const hostOf = new Map(hosts.map((host) => [host.id, host]));
   const entries = new Map<string, Entry>();
-  const add = (kind: LifecycleKind, product: string, cycle: string, isOs: boolean, host: OsHost, version: string, process: string | null, fallback = false) => {
+  const add = (kind: LifecycleKind, product: string, cycle: string, isOs: boolean, host: OsHost, version: string, process: RuntimeProcess | null, fallback = false) => {
     const id = ["lifecycle", kind === "lifecycle_unknown" ? "unknown" : isOs ? "os" : "software", product, cycle, host.group].join("|");
     const entry: Entry = entries.get(id) ?? { kind, product, cycle, isOs, fallback: false, group: host.group, hosts: new Map(), versions: new Map(), processes: [] };
     entries.set(id, entry);
     entry.fallback ||= fallback;
     entry.hosts.set(host.id, host);
     entry.versions.set(version, (entry.versions.get(version) ?? new Set()).add(host.id));
-    if (process !== null) entry.processes.push({ host: host.name, line: `${version || "버전 미확인"} · ${process}` });
+    if (process !== null) entry.processes.push({ host: host.name, line: `${version || "버전 미확인"} · ${process.name}`, entityId: process.id });
   };
 
   let excluded = 0;
@@ -96,8 +96,8 @@ export const lifecycleFindings = (processes: RuntimeProcess[], hosts: OsHost[], 
       if (isKeptByOther(type, process)) { excluded++; continue; }
       const product = version ? productOf(type, edition, version) : null;
       const found = product && cycleOf(product.product, version, table);
-      if (!product || !found) add("lifecycle_unknown", type, "", false, host, displayVersion(version), process.name);
-      else add(found.listed ? "lifecycle_software" : "lifecycle_unlisted", product.product, found.cycle, false, host, displayVersion(version), process.name, product.fallback);
+      if (!product || !found) add("lifecycle_unknown", type, "", false, host, displayVersion(version), process);
+      else add(found.listed ? "lifecycle_software" : "lifecycle_unlisted", product.product, found.cycle, false, host, displayVersion(version), process, product.fallback);
     }
   }
   for (const host of hosts) {

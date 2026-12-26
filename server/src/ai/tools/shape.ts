@@ -23,13 +23,14 @@ const SHAPERS: Record<string, (text: string) => string> = {
   dynatrace_managed_list_events: (text) => shapeEvents(text),
 };
 
-export const shapeToolResult = (result: CallToolResult, tool = ""): ShapedResult => {
+/** `keep`: addresses that stay readable (see maskText). */
+export const shapeToolResult = (result: CallToolResult, tool = "", keep?: ReadonlySet<string>): ShapedResult => {
   const raw = result.content
     .map((part) => (part.type === "text" ? part.text : `[${part.type} content omitted]`))
     .join("\n");
   const bytes = Buffer.byteLength(raw, "utf8");
   const text = result.isError ? raw : shapeJson((SHAPERS[tool] ?? ((value: string) => value))(withoutNextSteps(raw)));
-  return { ...capText(maskText(text)), isError: result.isError === true, bytes };
+  return { ...capText(maskText(text, keep)), isError: result.isError === true, bytes };
 };
 
 /** Cut at the size cap, saying how much is missing. */

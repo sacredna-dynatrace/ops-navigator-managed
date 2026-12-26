@@ -27,7 +27,7 @@ export const isInternalIp = (ip: string): boolean => {
 /** One request or one connection. */
 type Hit = { kind: LogKind; record: LogRecord; line: string; ip: string; account: string; path: string; status: number | null; /** Of the answer's body. */ bytes: number };
 
-const count = (values: string[]): Counted[] => {
+export const count = (values: string[]): Counted[] => {
   const counts = new Map<string, number>();
   for (const value of values) if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
   return [...counts].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
@@ -96,25 +96,24 @@ const clientOf = (line: string, request: number): string => {
   return chain.filter((ip) => !isInternalIp(ip)).at(-1) ?? first;
 };
 
+export type AccessLine = { record: LogRecord; line: string; ip: string; method: string; target: string; status: number; bytes: number; agent: string };
+/** The requests in the lines, without the RUM beacons. */
+export const accessLines = (records: LogRecord[]): AccessLine[] => records.flatMap((record) => record.content.split(/\r?\n/).flatMap((line): AccessLine[] => {
+  const match = ACCESS.exec(line);
+  if (!match) return [];
+  const [, method = "", target = "", code, size] = match;
+  if (BEACON.test(target)) return [];
+  const agent = (line.match(/"([^"]*)"/g)?.[2] ?? "").replace(/^"|"$/g, "");
+  return [{ record, line, ip: clientOf(line, match.index), method, target, status: Number(code), bytes: Number(size) || 0, agent }];
+}));
+
 export const webHits = (records: LogRecord[]): Hit[] => {
   const seen: { hit: Hit; same: string }[] = [];
-  for (const record of records) {
-    for (const line of record.content.split(/\r?\n/)) {
-      const match = ACCESS.exec(line);
-      if (!match) continue;
-      const [, method, target = "", code, size] = match;
-      if (BEACON.test(target)) continue;
-      const text = `${line}\n${decoded(target)}`.toLowerCase();
-      const path = target.split("?")[0]!;
-      const status = Number(code);
-      const kind: LogKind | null = TOOLS.test(text) ? "scanner_tool" : INJECTION.test(text) ? "injection" : PROBE.test(decoded(path).toLowerCase()) ? "probe_path" : status === 401 || status === 403 ? "auth_denied" : null;
-      if (!kind) continue;
-      const agent = line.match(/"([^"]*)"/g)?.[2] ?? "";
-      seen.push({
-        same: [record.host, method, target, code, agent].join("|"),
-        hit: { kind, record, line, ip: clientOf(line, match.index), account: "", path, status, bytes: Number(size) || 0 },
-      });
-    }
+  for (const { record, line, ip, method, target, status, bytes, agent } of accessLines(records)) {
+    const text = `${line}\n${decoded(target)}`.toLowerCase();
+    const path = target.split("?")[0]!;
+    const kind: LogKind | null = TOOLS.test(text) ? "scanner_tool" : INJECTION.test(text) ? "injection" : PROBE.test(decoded(path).toLowerCase()) ? "probe_path" : status === 401 || status === 403 ? "auth_denied" : null;
+    if (kind) seen.push({ same: [record.host, method, target, status, agent].join("|"), hit: { kind, record, line, ip, account: "", path, status, bytes } });
   }
   return [...groupBy(seen, ({ same }) => same).values()].flatMap(withoutRepeats);
 };

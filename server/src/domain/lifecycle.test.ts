@@ -11,7 +11,7 @@ const HOSTS: OsHost[] = [
   { id: "HOST-B", name: "node-1", group: "gke", osVersion: "Container-Optimized OS 129 (kernel 6.12.114+)" },
 ];
 const tech = (type: string, edition: string, version: string): Technology => ({ type, edition, version });
-const process = (name: string, host: string, technologies: Technology[], over: Partial<RuntimeProcess> = {}): RuntimeProcess => ({ name, host, exe: "", container: true, technologies, ...over });
+const process = (name: string, host: string, technologies: Technology[], over: Partial<RuntimeProcess> = {}): RuntimeProcess => ({ id: `PROCESS_GROUP_INSTANCE-${name}`, name, host, exe: "", container: true, technologies, ...over });
 const judge = (processes: RuntimeProcess[], hosts = HOSTS, now = NOW) => lifecycleFindings(processes, hosts, { table: LIFECYCLE_TABLE, asOf: LIFECYCLE_AS_OF, now, link: (id) => `link:${id}` });
 const DOTNET = [tech("DOTNET", "", ""), tech("DOTNET", ".NET", "8.0.18.0"), tech("DOTNET", ".NET Core", "")];
 

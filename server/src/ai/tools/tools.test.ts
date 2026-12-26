@@ -9,7 +9,8 @@ describe("registry", () => {
   it("offers a feature only its allowed tools, sorted", () => {
     const available = [tool(`${MCP_PREFIX}query_logs`), tool(`${MCP_PREFIX}list_slos`), tool(`${MCP_PREFIX}get_problem_details`)];
     expect(toolsFor("problem", available).map((t) => t.name)).toEqual([`${MCP_PREFIX}get_problem_details`, `${MCP_PREFIX}query_logs`]);
-    expect(toolsFor("security", available).map((t) => t.name)).toEqual([`${MCP_PREFIX}query_logs`]);
+    expect(toolsFor("security", [...available, tool(`${MCP_PREFIX}list_security_problems`)]).map((t) => t.name)).toContain(`${MCP_PREFIX}list_security_problems`);
+    expect(toolsFor("node", [tool(`${MCP_PREFIX}list_security_problems`)])).toEqual([]);
   });
 
   it("lists allowed tools the server lacks", () => {
