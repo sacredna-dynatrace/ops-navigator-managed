@@ -22,17 +22,17 @@ const dt = config.secrets.dtApiToken
   : null;
 
 const claude = createClaude(config);
-const store = claude ? new Store(resolve(ROOT_DIR, "data", "ops-navigator.db")) : null;
+const store = new Store(resolve(ROOT_DIR, "data", "ops-navigator.db"));
 
 const app = await buildApp({
   config,
   dt,
+  store,
   authenticate: config.auth.mode === "iap" ? iapAuth(config.auth.iapAudience!) : noAuth,
   mcpStatus: () => mcp.status(),
   // The MCP server is created below, with the app's logger.
-  ai: claude && store ? {
+  ai: claude ? {
     client: claude,
-    store,
     alias: environmentAlias(config),
     mcp: { status: () => mcp.status(), listTools: () => mcp.listTools(), callTool: (name, args, signal) => mcp.callTool(name, args, signal) },
   } : null,
@@ -54,7 +54,7 @@ await app.listen({ host: config.server.bindHost, port: config.server.port });
 const shutdown = async () => {
   await app.close();
   await mcp.stop();
-  store?.close();
+  store.close();
   process.exit(0);
 };
 process.on("SIGINT", () => void shutdown());

@@ -16,7 +16,9 @@ import { BlastRadius } from "./domain/blastRadius.js";
 import { readNodeEvidence } from "./domain/nodeEvidence.js";
 import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
+import { securityRoutes } from "./routes/security.js";
 import { topologyRoutes } from "./routes/topology.js";
+import type { Store } from "./store/db.js";
 import { Analyst, type AnalystDeps } from "./ai/analyst.js";
 import type { McpStatus } from "./ai/mcp.js";
 import { missingTools } from "./ai/tools/registry.js";
@@ -33,8 +35,9 @@ export type AppDeps = {
   /** Null when DT_API_TOKEN is not set. */
   dt: DtClient | null;
   mcpStatus: () => McpStatus;
+  store: Store;
   /** Null when the AI is off or ANTHROPIC_API_KEY is not set. */
-  ai: Pick<AnalystDeps, "client" | "mcp" | "alias" | "store"> | null;
+  ai: Pick<AnalystDeps, "client" | "mcp" | "alias"> | null;
   webDist?: string;
   logger?: boolean | object;
 };
@@ -76,7 +79,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   const blast = dt ? new BlastRadius(dt, links, config.managed.caps.problems) : null;
   const analyst = deps.ai && blast && dt
     ? new Analyst({
-      ...deps.ai, source: { detail: (id) => blast.detail(id), graph: (id) => blast.graph(id), evidence: (id, window) => readNodeEvidence({ dt, links }, id, window) },
+      ...deps.ai, store: deps.store, source: { detail: (id) => blast.detail(id), graph: (id) => blast.graph(id), evidence: (id, window) => readNodeEvidence({ dt, links }, id, window) },
       ai: config.ai, log: (event, message) => app.log.info(event, message),
     })
     : null;
@@ -131,6 +134,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
   blastRoutes(app, blast);
   topologyRoutes(app, dt && { dt, links, problemCap: config.managed.caps.problems });
+  securityRoutes(app, dt && { dt, links }, deps.store);
   aiRoutes(app, analyst, () => aiOffReason() ?? "AI is off");
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");

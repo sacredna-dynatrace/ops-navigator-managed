@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildApp, type AppDeps } from "./app.js";
+import { Store } from "./store/db.js";
 import type { AppConfig } from "./config.js";
 import { AuthError } from "./auth.js";
 import { DtClient } from "./dt/client.js";
@@ -35,6 +36,7 @@ const app = (overrides: Partial<AppDeps> = {}) =>
     authenticate: async () => "tester",
     mcpStatus: () => ({ state: "off", detail: "DT_MCP_TOKEN is not set", tools: [], stderr: [] }),
     ai: null,
+    store: new Store(":memory:"),
     webDist: "does-not-exist",
     logger: false,
     ...overrides,

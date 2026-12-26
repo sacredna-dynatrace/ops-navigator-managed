@@ -1,5 +1,6 @@
 /** Calls to the BFF. The browser never talks to Dynatrace or Anthropic directly. */
 import type { AiConversation, AiEvent, AiUsageSummary, AnswerLanguage, BlastGraph, Health, InfraMapResponse, ProblemDetail, ProblemsResponse, PublicConfig, ServiceFlowResponse, TagsResponse, TrafficMapResponse, ZonesResponse } from "@opsnav/shared/api-types";
+import type { SecurityResponse, TriageChange, TriageHistoryResponse, TriageResponse, TriageStatus } from "@opsnav/shared/security";
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly conversationId?: string) {
@@ -60,6 +61,10 @@ export const api = {
   serviceFlow: (window: { from: string; to: string }) => getJson<ServiceFlowResponse>(`/api/topology/flow?${new URLSearchParams(window)}`),
   infraMap: (window: { from: string; to: string }) => getJson<InfraMapResponse>(`/api/topology/infra?${new URLSearchParams(window)}`),
   trafficMap: (window: { from: string; to: string }) => getJson<TrafficMapResponse>(`/api/topology/traffic?${new URLSearchParams(window)}`),
+  securitySignals: (window: { from: string; to: string }) => getJson<SecurityResponse>(`/api/security/signals?${new URLSearchParams(window)}`),
+  securityTriage: () => getJson<TriageResponse>("/api/security/triage"),
+  securityTriageHistory: (key: string) => getJson<TriageHistoryResponse>(`/api/security/triage/history?${new URLSearchParams({ key })}`),
+  saveSecurityTriage: async (change: { key: string; status: TriageStatus; note: string }) => await (await post("/api/security/triage", change, "application/json")).json() as TriageChange,
   aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
   latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),
   latestNodeAnalysis: (entityId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/node/${encodeURIComponent(entityId)}`),

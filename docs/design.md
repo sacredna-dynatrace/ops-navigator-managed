@@ -27,7 +27,7 @@ Dynatrace **Managed** 환경에서 ops-navigator의 핵심 분석 기능을 쓸 
 | **Step 0** | 저장소 골격, BFF, Managed API 연결, MCP 연결, Strato 단독 렌더링 검증 | ✔ |
 | **Step 1** | Blast radius 전체와 Claude 문제 분석(MCP 도구 사용) | ✔ |
 | **Step 2** | Topology와 노드 분석 | ✔ (§15) |
-| Step 3 | Security와 트리아지 DB | 개요만 (§11) |
+| **Step 3** | Security: 로그 신호와 처리 상태, S/W 수명주기, 신호 분석 | 진행 중 (§16) |
 
 ---
 
@@ -263,7 +263,7 @@ Step 1(Blast radius)이 화면에 직접 쓰는 것은 문제, 엔티티, 관계
 - 목록 API는 `nextPageKey`로 끝까지 읽되, 기능별 상한(cap)을 두고 **잘렸으면 응답에 `truncated`로 알린다**. 원본 notes §2의 "잘림은 조용히 일어나므로 UI가 알려야 한다" 원칙을 유지한다.
 - 캐시: 엔티티와 관계 5분, 문제 목록 30초, 문제 상세 60초, MZ 목록 10분.
 - 필요한 토큰 스코프(Step 0·1): `problems.read`, `entities.read`, `metrics.read`, `events.read`, `logs.read`, `securityProblems.read`, `slo.read`, `DataExport`. 이 중 `DataExport`는 MCP의 `get_environments_info`가 요구한다(이슈 #68).
-  - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`, `settings.read`(Management Zone 목록, Settings 2.0 `builtin:management-zones`)만 준다.
+  - 화면용 토큰과 MCP용 토큰은 **분리**한다. MCP용은 위 스코프만, 화면용은 `problems.read`, `entities.read`, `metrics.read`, `settings.read`(Management Zone 목록, Settings 2.0 `builtin:management-zones`), `logs.read`(Security 화면, Step 3부터)만 준다.
 
 ### 5.5 Blast radius 그래프 조립 (`domain/blastRadius.ts`, `shared/src/blastLayout.ts`)
 문제마다 관계를 따라가며 호출하지 않는다. 서비스 전체와 그 관계를 **한 번에 읽어 5분간 캐시**하고(`dt/topology.ts`), 그래프는 메모리에서 조립한다.
@@ -571,7 +571,7 @@ ai:
   - edge별 트래픽량은 Managed API로 얻기 어려우므로, 서비스 자신의 요청 수로 정해지는 선에만 표시하고 나머지는 생략한다(§15.3).
   - NodeAnalyze는 근거 수집을 metrics와 MCP로 다시 쓰고, 트레이스 근거는 제외한다. 이어 묻기에는 MCP 도구를 쓴다.
   - forecast(Davis Analyzer)는 제외한다.
-- **Step 3 Security:** 원본은 Grail 로그를 대량 스캔하고 DQL `parse`로 웹, Windows, Linux 인증 로그를 분석한다. Managed의 `logs/search`와 `aggregate`로 같은 수준이 가능한지 **별도 타당성 PoC가 먼저 필요하다**. 가능하면 BFF에서 원문 줄을 파싱하는 구조로 간다.
+- **Step 3 Security:** 원본은 Grail 로그를 대량 스캔하고 DQL `parse`로 웹, Windows, Linux 인증 로그를 분석한다. PoC 결과 Managed에서도 가능하다(2026-12-26). 상세 설계는 **§16**에 있다.
   - 트리아지 상태와 이력은 SQLite로 옮긴다.
   - S/W 수명주기는 BFF 주간 작업(endoflife.date)과 번들된 표를 함께 쓴다.
 
@@ -587,7 +587,7 @@ ai:
 | R5 | 도구 결과로 토큰이 과다 사용됨 | 1-10 | 결과 가공 강화, effort 조정, 도구 축소 |
 | R6 | 딥링크 경로가 대상 버전에서 열리는가 | 1-5 | 엔티티 공통 경로로 통일 |
 | R7 | BFF에서 `api.anthropic.com`으로 나가는 경로 | 0-6 | 프록시 설정. 불가하면 AI 비활성으로 출시 |
-| R8 | Log Monitoring classic 사용 여부 | 0-5 (`query_logs` 호출) | 로그 근거 제외. Step 3 범위 재검토 |
+| R8 | Log Monitoring classic 사용 여부 | ✅ 대상 환경은 12-25부터 로그를 수집한다 (§16) | 로그 근거 제외. Step 3 범위 재검토 |
 
 ---
 
@@ -708,3 +708,40 @@ P-261236 평가에서 드러난 약점과 고친 방법이다. 결과는 managed
 - 노드 분석 몇 건의 품질과 비용을 기록한다. 건당 평균 $1 이하.
 - `build`, `lint`, `typecheck`, `test` 통과.
 - 대상 환경에는 호스트가 3대뿐이다. 큰 환경은 합성 데이터로만 확인할 수 있으며, 실제 대규모 환경에서의 조회 시간은 확인하지 못한 채로 남는다.
+
+---
+
+## 16. Step 3 상세 설계: Security (2026-12-26)
+
+PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호별 Claude 분석이다. 이 절은 PR H를 다룬다.
+
+### 16.1 범위
+| 원본 신호 | 이 앱 |
+|---|---|
+| 웹 공격(도구, 인젝션, 민감 파일), 401/403 반복 | ✔ nginx·Apache 접근 로그. IIS 형식은 제외(대상 환경에 없음) |
+| SSH 로그온 실패, root 로그온, sudo 거부, SSH 공격 문자열 | ✔ journald의 `ssh*` 유닛, `/var/log/secure`, `/var/log/auth.log`. auditd 줄은 제외 |
+| 계정 변경, Windows, 처음 보는 패턴 | 검증할 로그가 없어 미룬다 |
+| Application Security | 토큰 권한(`securityProblems.read`)이 생기면 검토한다 |
+
+### 16.2 읽는 방법 (`dt/logs.ts`, `domain/security.ts`)
+- `/logs/export`를 최신순으로 쿼리당 20,000줄까지 읽는다. 잘리면 어느 시각 이후만 읽었는지 화면에 알린다. `/logs/search`는 1,000건에서 조용히 멈추므로 쓰지 않는다.
+- 쿼리는 단어로 후보 줄만 고르고, 판정은 BFF가 줄마다 정규식으로 한다. 로그 검색은 기호를 무시하기 때문이다(notes §17).
+- 한계: `../`처럼 기호뿐인 공격 문자열은 `passwd` 같은 단어가 함께 있어야 찾는다.
+
+### 16.3 원본과 다른 판정 (`domain/securitySignals.ts`)
+- **SSH는 접속(서버, IP, 포트) 단위로 센다.** 접속 하나가 여러 줄을 남긴다. 있는 계정(root 등)으로 시도하고 끊긴 접속도 센다. 이 줄에는 "Failed password"가 없어 원본은 세지 않는다.
+- **SSH 실패는 서버마다 한 신호다**(외부와 내부 IP는 따로). IP와 계정은 계속 바뀌지만 서버는 그대로여서 처리 상태가 이어진다.
+- **기본 페이지는 크기가 5% 안에서 같으면 인정한다.** RUM 스크립트가 들어가면 같은 페이지도 크기가 조금씩 다르다. 단, 서로 다른 종류의 경로여야 한다. `/.env`와 `/.env.bak`만 같은 크기면 실제 파일일 수 있다.
+- **프록시와 뒤쪽 서버가 함께 남긴 요청은 하나로 센다.** 2초 안에 같은 호스트에서 같은 요청이 있으면 공인 IP가 있는 줄을 남긴다. 내부 IP만 있으면 실제 출발지를 알 수 없다고 적는다.
+- 본문이 없는 2xx는 내용이 나간 것으로 보지 않는다.
+
+### 16.4 API와 저장
+| 메서드 | 경로 | 내용 |
+|---|---|---|
+| GET | `/api/security/signals?from&to` | 신호, 읽은 줄 수, 실패·잘림(`SecurityResponse`) |
+| GET, POST | `/api/security/triage` | 신호별 현재 처리 상태(최근 5,000개), 상태 저장(`{key, status, note}`) |
+| GET | `/api/security/triage/history?key` | 처리 이력(최근 50건) |
+
+- 표 하나(`security_triage`)에 변경을 한 줄씩 쌓고, 신호의 마지막 줄이 현재 상태다. 바꾼 사람과 시각은 BFF가 적는다.
+- 조치 완료·정상으로 둔 뒤에 신호가 다시 잡히면 "다시 발생"으로 되돌린다(원본과 같다).
+- 처리 상태는 AI를 꺼도 저장된다. 그래서 SQLite를 항상 연다.

@@ -408,3 +408,47 @@
 .flow-relations button { padding: 0; border: 0; background: none; color: var(--ops-link); cursor: pointer; font-size: 12px; text-align: left; }
 .flow-relations button:hover { text-decoration: underline; }
 @media (max-width: 1100px) { .flow-detail-body { grid-template-columns: 1fr; } }
+
+/* Security */
+.security-note { color: var(--dashboard-muted); font-size: 12px; margin: 0; }
+.security-groups h2 { margin: 0 0 10px; font-size: 15px; }
+.security-triage-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.security-scans { margin: 0; color: var(--dashboard-muted); font-size: 12px; }
+.security-page { display: flex; flex-direction: column; gap: 16px; max-width: 1440px; margin: 0 auto; }
+.security-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.security-tile { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--dashboard-line); border-radius: 7px; background: var(--dashboard-surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.security-open { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; color: var(--dashboard-muted); }
+.security-open strong { color: var(--dashboard-ink); }
+.security-tile .security-open strong { font-size: 26px; }
+.security-group .security-open strong { font-size: 17px; }
+.security-counts { font-size: 12px; }
+.security-tile-title { font-size: 12px; font-weight: 700; color: var(--dashboard-muted); }
+.security-tile-high { border-left: 4px solid var(--ops-critical-ink); }
+.security-tile-active { outline: 2px solid var(--ops-teal); }
+.security-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.security-body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
+.security-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.security-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
+.security-group-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.security-group { display: flex; flex-direction: column; gap: 2px; min-width: 130px; padding: 8px 12px; border: 1px solid var(--dashboard-line); border-radius: 6px; background: var(--dashboard-surface); color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.security-group-mine { border-color: var(--ops-teal); background: var(--ops-glow); }
+.security-high { color: var(--ops-critical-ink); }
+.security-details { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--dashboard-line); border-radius: 7px; background: var(--dashboard-surface); }
+.security-details-empty p { margin: 0; color: var(--dashboard-muted); font-size: 13px; }
+.security-details-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.security-details-title h2 { margin: 0; font-size: 17px; }
+.security-subject { margin: 6px 0 0; font-size: 13px; color: var(--dashboard-muted); word-break: break-all; }
+.security-facts { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+.security-facts dt { font-weight: 700; color: var(--dashboard-muted); }
+.security-facts dd { margin: 0; word-break: break-word; }
+.security-triage { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--dashboard-line); }
+.security-triage-label { font-weight: 700; font-size: 13px; }
+@media (max-width: 1100px) { .security-body { grid-template-columns: 1fr; } .security-side { position: static; } }
+.security-evidence { display: flex; flex-direction: column; gap: 6px; }
+.security-evidence-title { margin: 0; font-size: 13px; }
+.security-evidence-lines { max-height: 320px; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: 5px; background: var(--ops-sunken); font-size: 11px; }
+.security-evidence-lines li { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-bottom: 1px solid var(--dashboard-line); }
+.security-evidence-meta { color: var(--dashboard-muted); font-weight: 600; }
+.security-evidence-content { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+.security-history { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
+.security-history-list { margin: 0; padding: 0 0 0 2px; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 12px; max-height: 220px; overflow: auto; }

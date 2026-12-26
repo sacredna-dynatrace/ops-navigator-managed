@@ -1,5 +1,6 @@
 /**
- * Conversations and what they cost (docs/design.md §6.7), in the SQLite that Node has built in.
+ * Conversations and what they cost (docs/design.md §6.7), and who handled which security signal (§16),
+ * in the SQLite that Node has built in.
  * One process, one file: the calls are synchronous and short.
  */
 import { mkdirSync } from "node:fs";
@@ -7,6 +8,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AiTokens } from "@opsnav/shared/api-types";
+import type { Triage, TriageChange, TriageStatus } from "@opsnav/shared/security";
 
 export type Messages = Anthropic.Beta.Messages.BetaMessageParam[];
 
@@ -39,6 +41,11 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   tool_calls INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage (at);
+CREATE TABLE IF NOT EXISTS security_triage (
+  id INTEGER PRIMARY KEY, finding_key TEXT NOT NULL, status TEXT NOT NULL, previous TEXT NOT NULL,
+  note TEXT NOT NULL, user TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS security_triage_key ON security_triage (finding_key, id);
 `;
 
 export class Store {
@@ -94,10 +101,31 @@ export class Store {
     return { runs: Number(row.runs), costUsd: Number(row.cost) };
   }
 
+  /** Every change stays as the history; the last one of a signal is its state. */
+  saveTriage(key: string, triage: Triage): TriageChange {
+    const last = this.db.prepare("SELECT status FROM security_triage WHERE finding_key = ? ORDER BY id DESC LIMIT 1").get(key) as Row | undefined;
+    const previous = (last ? String(last.status) : "new") as TriageStatus;
+    this.db.prepare("INSERT INTO security_triage (finding_key, status, previous, note, user, at) VALUES (?, ?, ?, ?, ?, ?)").run(key, triage.status, previous, triage.note, triage.by, triage.at);
+    return { ...triage, previous };
+  }
+
+  /** The state of each signal someone handled, latest change first. */
+  triage(limit: number): (Triage & { key: string })[] {
+    const rows = this.db.prepare("SELECT * FROM security_triage WHERE id IN (SELECT MAX(id) FROM security_triage GROUP BY finding_key) ORDER BY id DESC LIMIT ?").all(limit) as Row[];
+    return rows.map((row) => ({ key: String(row.finding_key), ...triageOf(row) }));
+  }
+
+  triageHistory(key: string, limit: number): TriageChange[] {
+    const rows = this.db.prepare("SELECT * FROM security_triage WHERE finding_key = ? ORDER BY id DESC LIMIT ?").all(key, limit) as Row[];
+    return rows.map((row) => ({ ...triageOf(row), previous: String(row.previous) as TriageStatus }));
+  }
+
   conversationCost(id: string): number {
     return Number((this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS cost FROM ai_usage WHERE conversation_id = ?").get(id) as Row).cost);
   }
 }
+
+const triageOf = (row: Row): Triage => ({ status: String(row.status) as TriageStatus, note: String(row.note), by: String(row.user), at: String(row.at) });
 
 const conversationOf = (row: Row | undefined): Conversation | null => (row ? {
   id: String(row.id), kind: String(row.kind), subject: String(row.subject), user: String(row.user),
