@@ -6,6 +6,7 @@ import { parseTag, type InfraServer } from "@opsnav/shared/infraMap";
 import { STATUS, TIER, VIRTUAL } from "../theme/colors";
 import type { InfraBlock, InfraGroup } from "./InfraBlocks";
 import type { InfraData, LayerProps } from "./InfraMapView";
+import { NodeAnalyze } from "./NodeAnalyze";
 import { Details, InfraPanel, RuleControl, filterNothing, filterPhrase, formatPercent, matchesFilter, readPercentRule, recall, remember, Section, times, type PercentRule } from "./InfraPanel";
 
 /** What draws a server red, and what groups the ones outside Kubernetes - remembered per browser. */
@@ -130,6 +131,7 @@ const ServerDetails = ({ server, data, rule, onClose, onOpenService, onOpenWorkl
       {server.cluster && <span className="flow-detail-sub">Cluster {server.cluster}</span>}
       {server.hostGroup && <span className="flow-detail-sub">Host group {server.hostGroup}</span>}
       {server.link && <a className="entity-link" href={server.link} target="_blank" rel="noopener noreferrer">Open {server.kind === "host" ? "host" : "node"} in Dynatrace<ExternalLinkIcon /></a>}
+      <NodeAnalyze key={server.id} id={server.id} name={server.name} kind={typeOf(server)} window={{ from: data.from, to: data.to }} flag={isRed(rule, server) ? ruleLabel(rule) : null} />
       {server.kind === "node" && <p className="virtual-note">No OneAgent host behind this node. CPU and memory are what its containers use of the allocatable amount; there are no disk or process data.</p>}
     </div>
     {server.isNode && <Section title="Workloads" empty="No pod at the end of this timeframe." items={workloads.map(({ workload, pods }) => <li key={workload.id}><button type="button" title="Show this workload" onClick={() => onOpenWorkload(workload.id)}>{workload.name}</button> {times(pods)} <span className="flow-start-meta">{workload.namespace}</span></li>)} />}

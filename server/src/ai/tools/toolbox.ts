@@ -107,14 +107,15 @@ const withoutAlias = (tool: Tool): Anthropic.Beta.Messages.BetaTool => {
   return { name, description, input_schema: { ...rest, properties, required: (input_schema.required ?? []).filter((field) => field !== "environment_alias") } };
 };
 
-export const createToolbox = (feature: Feature, mcp: McpTools, alias: string, graph: (problemId: string) => Promise<BlastGraph>, now?: () => number): Toolbox => {
+/** `graph` is null for an analysis that is not about a problem: Claude is then not offered the tool. */
+export const createToolbox = (feature: Feature, mcp: McpTools, alias: string, graph: ((problemId: string) => Promise<BlastGraph>) | null, now?: () => number): Toolbox => {
   const offered = toolsFor(feature, mcp.listTools());
   const names = new Set(offered.map((tool) => tool.name));
   const readGraph: RunTool = async ({ problemId }) => {
-    const text = graphText(await graph(String(problemId)));
+    const text = graphText(await graph!(String(problemId)));
     return { ...capText(maskText(text)), isError: false, bytes: Buffer.byteLength(text) };
   };
-  return new Toolbox([graphTool, ...offered.map(withoutAlias)], (name) => (name === GRAPH_TOOL ? readGraph
+  return new Toolbox([...(graph ? [graphTool] : []), ...offered.map(withoutAlias)], (name) => (name === GRAPH_TOOL && graph ? readGraph
     : names.has(name) ? async (input, signal) => shapeToolResult(await mcp.callTool(name, { ...input, environment_alias: alias }, signal), name) : undefined), now);
 };
 

@@ -5,12 +5,22 @@ import type { AiEvent } from "@opsnav/shared/api-types";
 import type { Analyst, Prepared } from "../ai/analyst.js";
 import { AiError } from "../ai/guard.js";
 import { DtError } from "../dt/client.js";
+import { ANALYZABLE } from "../domain/nodeEvidence.js";
+import { entityType } from "@opsnav/shared/problem";
 import { ProblemId } from "./blast.js";
 
 const timeZone = z.string().max(60).refine((zone) => {
   try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
 }, "unknown time zone");
 const Analyze = z.object({ problemId: ProblemId, language: z.enum(["ko", "en"]).default("ko"), timeZone: timeZone.default("UTC") });
+const NodeId = z.string().regex(/^[A-Z_]+-[0-9A-F]{16}$/).refine((id) => ANALYZABLE.has(entityType(id)), "cannot be analyzed");
+const Node = z.object({ entityId: NodeId });
+const AnalyzeNode = z.object({
+  entityId: NodeId, language: z.enum(["ko", "en"]).default("ko"), timeZone: timeZone.default("UTC"),
+  from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }),
+  // One line: it is quoted in the prompt.
+  flag: z.string().trim().min(1).max(120).regex(/^[^\r\n"]+$/).nullable().default(null),
+}).refine(({ from, to }) => Date.parse(from) < Date.parse(to), "from must be before to");
 const Problem = z.object({ problemId: ProblemId });
 const Conversation = z.object({ id: z.string().regex(/^c_[0-9a-f-]{36}$/) });
 const Question = Conversation.extend({ text: z.string().trim().min(1).max(4_000) });
@@ -38,7 +48,9 @@ export const aiRoutes = (app: FastifyInstance, analyst: Analyst | null, offReaso
     });
 
   route("GET", "/api/ai/usage", z.object({}), (source, _input, user) => source.usage(user));
-  route("GET", "/api/ai/problem/:problemId", Problem, (source, { problemId }) => ({ conversation: source.latest(problemId) }));
+  route("GET", "/api/ai/problem/:problemId", Problem, (source, { problemId }) => ({ conversation: source.latest("problem", problemId) }));
+  route("GET", "/api/ai/node/:entityId", Node, (source, { entityId }) => ({ conversation: source.latest("node", entityId) }));
+  route("POST", "/api/ai/node/:entityId", AnalyzeNode, async (source, { entityId, ...request }, user, reply) => stream(reply, await source.analyzeNode(entityId, request, user)));
   route("POST", "/api/ai/problem/:problemId", Analyze, async (source, { problemId, ...options }, user, reply) => stream(reply, await source.analyze(problemId, options, user)));
   route("GET", "/api/ai/conversations/:id", Conversation, (source, { id }) => source.conversation(id));
   route("POST", "/api/ai/conversations/:id/messages", Question, (source, { id, text }, user, reply) => stream(reply, source.followUp(id, text, user)));

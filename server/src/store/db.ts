@@ -18,6 +18,8 @@ export type Conversation = {
   createdAt: string;
   updatedAt: string;
   messages: Messages;
+  /** The timeframe a node analysis is about; null for a problem, which has its own. */
+  window: { from: string; to: string } | null;
 };
 
 export type RunUsage = { usage: AiTokens; costUsd: number; toolCalls: number };
@@ -48,6 +50,8 @@ export class Store {
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     this.db.exec(SCHEMA);
+    // Added later: a database from before gets the column.
+    if (!this.db.prepare("PRAGMA table_info(conversations)").all().some((column) => column.name === "window_json")) this.db.exec("ALTER TABLE conversations ADD COLUMN window_json TEXT");
   }
 
   close() {
@@ -55,9 +59,9 @@ export class Store {
   }
 
   createConversation(conversation: Conversation) {
-    this.db.prepare("INSERT INTO conversations VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+    this.db.prepare("INSERT INTO conversations (id, kind, subject, user, created_at, updated_at, messages_json, window_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
       conversation.id, conversation.kind, conversation.subject, conversation.user,
-      conversation.createdAt, conversation.updatedAt, JSON.stringify(conversation.messages),
+      conversation.createdAt, conversation.updatedAt, JSON.stringify(conversation.messages), conversation.window && JSON.stringify(conversation.window),
     );
   }
 
@@ -98,4 +102,5 @@ export class Store {
 const conversationOf = (row: Row | undefined): Conversation | null => (row ? {
   id: String(row.id), kind: String(row.kind), subject: String(row.subject), user: String(row.user),
   createdAt: String(row.created_at), updatedAt: String(row.updated_at), messages: JSON.parse(String(row.messages_json)) as Messages,
+  window: row.window_json ? JSON.parse(String(row.window_json)) as Conversation["window"] : null,
 } : null);

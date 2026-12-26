@@ -11,6 +11,7 @@ import { useApi, type ApiState } from "../api/useApi";
 import { useFullScreen } from "../hooks/useFullScreen";
 import { STATUS, TIER, VIRTUAL } from "../theme/colors";
 import { CapControl, capLabel, readCap } from "./CapControl";
+import { NodeAnalyze } from "./NodeAnalyze";
 import { RefreshControl, type RefreshControlProps } from "./RefreshControl";
 import { ServiceFlowGraph } from "./ServiceFlowGraph";
 import { ServiceFlowOverview } from "./ServiceFlowOverview";
@@ -305,6 +306,7 @@ export const ServiceFlowView = ({ flow, refresh }: { flow: ApiState<ServiceFlowR
                 <span className="flow-detail-sub">{/* What the line above leaves out. */}{alertRule.kind !== "failure" && focusRate && focusRate.perMinute > 0 ? `${formatFailed(focusRate)} · ` : ""}{alertRule.kind !== "median" && focusRate?.p50 !== null && focusRate?.p50 !== undefined ? `p50 ${formatMs(focusRate.p50)} · ` : ""}{alertRule.kind !== "slow" && focusRate?.p95 !== null && focusRate?.p95 !== undefined ? `p95 ${formatMs(focusRate.p95)} · ` : ""}{alertRule.kind !== "problem" && problemIds.has(focus.id) ? "open problem · " : ""}{layout?.columnLabels.get(focus.depth) ?? `Call depth ${focus.depth}`}</span>
               </>}
               {focusLink && <a className="entity-link" href={focusLink} target="_blank" rel="noopener noreferrer">Open {focus.name} in Dynatrace<ExternalLinkIcon /></a>}
+              {data && !focus.unknown && <NodeAnalyze key={focus.id} id={focus.id.replace(/^app:/, "")} name={focus.name} kind={focus.kind === "app" ? "RUM application" : serviceTypeLabel(focus.type)} window={{ from: data.from, to: data.to }} flag={alerted.has(focus.id) ? alertLabel(alertRule) : null} />}
               {focus.kind === "service" && focus.id !== startId && !focus.unknown && <div className="flow-restart"><Button size="condensed" onClick={() => pick("service", focus.id)}>Start the flow here</Button></div>}
               {focus.unknown && <p className="virtual-note">Not seen in this timeframe, so what it calls is unknown.</p>}
             </div>

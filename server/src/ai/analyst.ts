@@ -1,8 +1,8 @@
 /**
- * Conversations about a problem: starting an analysis, follow-up questions, reading back, cancelling.
+ * Conversations about a problem or a node of the topology: starting an analysis, follow-up questions, reading back, cancelling.
  *
  * A run belongs to the conversation, not to the browser that asked: closing the panel does not waste
- * what was already paid for, and whoever opens the problem next sees the same analysis.
+ * what was already paid for, and whoever opens the subject next sees the same analysis.
  */
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -13,15 +13,20 @@ import type { Conversation, Messages, Store } from "../store/db.js";
 import { AiError, Guard } from "./guard.js";
 import { effortMessage, runLoop, type Effort } from "./loop.js";
 import type { McpStatus } from "./mcp.js";
-import { PLAYBOOK } from "./prompts/playbook.js";
-import { problemPrompt } from "./prompts/problem.js";
+import type { NodeEvidence } from "../domain/nodeEvidence.js";
+import { nodePrompt, type NodeRequest } from "./prompts/node.js";
+import { NODE_PLAYBOOK, PLAYBOOK } from "./prompts/playbook.js";
+import { firstWindow, problemPrompt } from "./prompts/problem.js";
 import { createToolbox, summarize, type McpTools } from "./tools/toolbox.js";
 
 const DAY = 86_400_000;
-const KIND = "problem";
+type Kind = "problem" | "node";
+const SYSTEM: Record<Kind, string> = { problem: PLAYBOOK, node: NODE_PLAYBOOK };
+/** A problem with several affected entities and no root cause: the first of them are measured beforehand. */
+const MEASURED_ENTITIES = 2;
 
-/** Where the analysis gets the problem and its rings: the same reads as the screen. */
-export type ProblemSource = { detail(problemId: string): Promise<ProblemDetail>; graph(problemId: string): Promise<BlastGraph> };
+/** Where an analysis gets its subject: the problem and its rings, as on the screen, and what is measured about an entity. */
+export type AnalysisSource = { detail(problemId: string): Promise<ProblemDetail>; graph(problemId: string): Promise<BlastGraph>; evidence(entityId: string, window: { from: string; to: string }): Promise<NodeEvidence> };
 
 export type AnalystDeps = {
   client: Pick<Anthropic, "beta">;
@@ -29,7 +34,7 @@ export type AnalystDeps = {
   /** The environment's name in the MCP server's configuration. */
   alias: string;
   store: Store;
-  source: ProblemSource;
+  source: AnalysisSource;
   ai: AppConfig["ai"];
   log?: (event: object, message: string) => void;
   now?: () => number;
@@ -43,7 +48,7 @@ export class Analyst {
   private readonly now: () => number;
   /** Runs in progress by conversation. */
   private readonly running = new Map<string, AbortController>();
-  /** Problems whose analysis is starting or running, so two people asking at once pay once. */
+  /** Subjects whose analysis is starting or running, so two people asking at once pay once. */
   private readonly analyzing = new Map<string, string>();
   /** The last failure of a call to Claude, for /api/health; null after a success. */
   lastError: string | null = null;
@@ -57,20 +62,46 @@ export class Analyst {
     return this.guard.usage(user);
   }
 
-  async analyze(problemId: string, options: { language: AnswerLanguage; timeZone: string }, user: string): Promise<Prepared> {
+  analyze(problemId: string, options: { language: AnswerLanguage; timeZone: string }, user: string): Promise<Prepared> {
+    return this.start("problem", problemId, null, user, async () => {
+      const detail = await this.deps.source.detail(problemId);
+      return problemPrompt(detail, options.language, options.timeZone, this.now(), await this.measure(detail));
+    });
+  }
+
+  /** `request` says which timeframe of the entity is meant. */
+  analyzeNode(entityId: string, request: NodeRequest, user: string): Promise<Prepared> {
+    const window = { from: new Date(request.from).toISOString(), to: new Date(request.to).toISOString() };
+    return this.start("node", entityId, window, user, async () => nodePrompt(await this.deps.source.evidence(entityId, window), request, this.now()));
+  }
+
+  /** Figures of the entities the problem is about. The analysis can do without: Claude then queries them itself. */
+  private async measure({ problem }: ProblemDetail): Promise<NodeEvidence[]> {
+    const { from, to } = firstWindow(problem, this.now());
+    const window = { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+    const entities = problem.originEntity ? [problem.originEntity] : problem.affected.slice(0, MEASURED_ENTITIES);
+    const read = await Promise.allSettled(entities.map(({ id }) => this.deps.source.evidence(id, window)));
+    return read.flatMap((result) => {
+      if (result.status === "fulfilled") return [result.value];
+      this.deps.log?.({ problem: problem.problemId, error: String(result.reason) }, "Could not measure an entity before the analysis");
+      return [];
+    });
+  }
+
+  private async start(kind: Kind, subject: string, window: Conversation["window"], user: string, write: () => Promise<string>): Promise<Prepared> {
     this.ready(user);
-    const active = this.analyzing.get(problemId);
-    if (active) throw new AiError("already_running", "이 문제는 이미 분석 중입니다.", 409, active);
+    const active = this.analyzing.get(subject);
+    if (active) throw new AiError("already_running", "이미 분석 중입니다.", 409, active);
     const id = `c_${randomUUID()}`;
-    this.analyzing.set(problemId, id);
+    this.analyzing.set(subject, id);
     try {
-      const prompt = problemPrompt(await this.deps.source.detail(problemId), options.language, options.timeZone, this.now());
+      const prompt = await write();
       const at = this.at();
-      const conversation: Conversation = { id, kind: KIND, subject: problemId, user, createdAt: at, updatedAt: at, messages: [{ role: "user", content: prompt }] };
+      const conversation: Conversation = { id, kind, subject, user, createdAt: at, updatedAt: at, messages: [{ role: "user", content: prompt }], window };
       this.deps.store.createConversation(conversation);
-      return this.prepare(conversation, user, () => this.analyzing.delete(problemId));
+      return this.prepare(conversation, user, () => this.analyzing.delete(subject));
     } catch (error) {
-      this.analyzing.delete(problemId);
+      this.analyzing.delete(subject);
       throw error;
     }
   }
@@ -101,8 +132,8 @@ export class Analyst {
   }
 
   /** The last analysis of the past 24 hours, whoever asked for it. */
-  latest(problemId: string): AiConversation | null {
-    const found = this.deps.store.latest(KIND, problemId, new Date(this.now() - DAY).toISOString());
+  latest(kind: Kind, subject: string): AiConversation | null {
+    const found = this.deps.store.latest(kind, subject, new Date(this.now() - DAY).toISOString());
     return found && this.view(found);
   }
 
@@ -113,6 +144,7 @@ export class Analyst {
   private prepare(conversation: Conversation, user: string, onEnd: () => void = () => {}): Prepared {
     const { deps } = this;
     const { id, messages } = conversation;
+    const kind: Kind = conversation.kind === "node" ? "node" : "problem";
     const controller = new AbortController();
     this.running.set(id, controller);
     const row = deps.store.startRun(id, user, deps.ai.model, this.at());
@@ -121,8 +153,8 @@ export class Analyst {
       emit({ type: "conversation", id });
       try {
         const result = await runLoop({
-          client: deps.client, model: deps.ai.model, effort: deps.ai.effort.analysis, system: PLAYBOOK,
-          toolbox: createToolbox(KIND, deps.mcp, deps.alias, (problemId) => deps.source.graph(problemId), this.now),
+          client: deps.client, model: deps.ai.model, effort: deps.ai.effort.analysis, system: SYSTEM[kind],
+          toolbox: createToolbox(kind, deps.mcp, deps.alias, kind === "problem" ? (problemId) => deps.source.graph(problemId) : null, this.now),
           messages, limits: deps.ai.limits, budgetUsd: this.guard.budgetLeft(), signal: controller.signal, emit,
           onTurn: (total) => { deps.store.saveMessages(id, messages, this.at()); deps.store.updateRun(row, total); },
         });
@@ -160,8 +192,8 @@ export class Analyst {
     return conversation;
   }
 
-  private view({ id, subject, createdAt, updatedAt, messages }: Conversation): AiConversation {
-    return { id, subject, createdAt, updatedAt, running: this.running.has(id), exchanges: exchangesOf(messages), costUsd: this.deps.store.conversationCost(id) };
+  private view({ id, subject, window, createdAt, updatedAt, messages }: Conversation): AiConversation {
+    return { id, subject, window, createdAt, updatedAt, running: this.running.has(id), exchanges: exchangesOf(messages), costUsd: this.deps.store.conversationCost(id) };
   }
 
   private at(): string {

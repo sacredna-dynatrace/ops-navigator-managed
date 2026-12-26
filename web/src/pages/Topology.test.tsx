@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AppRoot } from "@dynatrace/strato-components/core";
 import type { FlowService, InfraMapResponse, ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
@@ -47,6 +47,30 @@ describe("Topology, service flow", () => {
     expect(details.textContent).toContain("10.0/min · 80% failed");
     expect(details.textContent).toContain("Called by, in this flow (1)Frontend");
     expect(details.querySelector("a")?.getAttribute("href")).toBe("https://managed.example.com/SERVICE-2");
+  });
+
+  it("asks Claude about the selected service, with the timeframe and the rule that draws it red", async () => {
+    const posted: unknown[] = [];
+    const window = { from: "2026-12-25T09:00:00.000Z", to: "2026-12-25T10:00:00.000Z" };
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posted.push([path, JSON.parse(String(init.body))]); return Response.json({ message: "한도" }, { status: 429 }); }
+      if (path.startsWith("/api/topology/flow?")) return Response.json(FLOW);
+      if (path === "/api/ai/usage") return Response.json({ today: { runs: 1, maxRuns: 20, costUsd: 0 }, month: { costUsd: 1, maxUsd: 50 } });
+      if (path === "/api/config") return Response.json({ aiEnabled: true, aiOffReason: null });
+      if (path === "/api/ai/node/SERVICE-2") return Response.json({ conversation: { id: "c_1", subject: "SERVICE-2", window, createdAt: window.to, updatedAt: window.to, running: false, costUsd: 0.2, exchanges: [{ question: null, steps: [], answer: "이전 분석" }] } });
+      return Response.json({ zones: [], truncated: [] });
+    }));
+    show();
+    await nodes();
+    fireEvent.click([...document.querySelectorAll(".flow-node")][2]!);
+    const button = await waitFor(() => { const found = screen.getByText("Claude로 분석").closest("button")!; expect(found.disabled).toBe(false); return found; });
+    fireEvent.click(button);
+    // The last analysis is shown with the timeframe it was about, which is not the screen's.
+    expect(await screen.findByText("이전 분석")).toBeTruthy();
+    expect(screen.getByText(/분석한 구간/)).toBeTruthy();
+    fireEvent.click(await screen.findByText("다시 분석"));
+    expect((await screen.findByText("한도")).getAttribute("role")).toBe("alert");
+    expect(posted).toEqual([["/api/ai/node/SERVICE-2", expect.objectContaining({ from: FLOW.from, to: FLOW.to, flag: "failing (≥5% failed)" })]]);
   });
 
   it("starts from the service in the address", async () => {
@@ -99,7 +123,7 @@ describe("Topology, traffic map", () => {
     expect(details.textContent).toContain("Failure rate2.50%");
     expect(details.textContent).toContain("Shopcalled by");
     expect(details.textContent).toContain("backend5.00 req/min");
-    fireEvent.click(details.querySelector(".flow-restart button")!);
+    fireEvent.click(screen.getAllByText("Show the service flow from here")[0]!);
     expect(await screen.findByText("TOPOLOGY / SERVICE FLOW")).toBeTruthy();
   });
 

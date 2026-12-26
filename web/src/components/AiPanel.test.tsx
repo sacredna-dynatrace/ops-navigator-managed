@@ -3,13 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppRoot } from "@dynatrace/strato-components/core";
 import type { AiConversation, AiEvent } from "@opsnav/shared/api-types";
-import type { Problem } from "@opsnav/shared/problem";
-import { AiPanel } from "./AiPanel";
+import { api } from "../api/client";
+import { AiPanel, type AnalysisSubject } from "./AiPanel";
 
-const problem = { problemId: "1_1V2", displayId: "P-1", title: "Errors", start: "2026-12-25T00:08:00Z", affected: [], originEntity: null } as unknown as Problem;
+const subject: AnalysisSubject = {
+  key: "1_1V2", title: "P-1", heading: "Errors", meta: "", intro: "",
+  latest: () => api.latestAnalysis("1_1V2"), start: (options, onEvent) => api.analyze("1_1V2", options, onEvent),
+};
 const done: AiEvent = { type: "done", stopReason: "end_turn", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, costUsd: 0.25, toolCalls: 1, limited: false };
 const saved = (running: boolean, answer: string): AiConversation => ({
-  id: "c_1", subject: "1_1V2", createdAt: "2026-12-25T01:00:00Z", updatedAt: "2026-12-25T01:00:00Z", running, costUsd: 0.5, exchanges: [{ question: null, steps: [], answer }],
+  id: "c_1", subject: "1_1V2", window: null, createdAt: "2026-12-25T01:00:00Z", updatedAt: "2026-12-25T01:00:00Z", running, costUsd: 0.5, exchanges: [{ question: null, steps: [], answer }],
 });
 
 /** Split in the middle of an event, as a network does. */
@@ -27,7 +30,7 @@ const stub = (latest: AiConversation | null, routes: Record<string, () => Respon
   vi.stubGlobal("fetch", fetch);
   return fetch;
 };
-const show = () => render(<AppRoot><AiPanel problem={problem} onClose={() => {}} /></AppRoot>);
+const show = () => render(<AppRoot><AiPanel subject={subject} onClose={() => {}} /></AppRoot>);
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 

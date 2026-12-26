@@ -167,6 +167,7 @@ type BlastGraph = {
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/ai/problem/:problemId` | 문제 분석 시작. 본문 `{language, timeZone}`. 응답은 `text/event-stream` |
+| GET, POST | `/api/ai/node/:entityId` | 노드의 마지막 분석, 노드 분석 시작 (§15.2) |
 | POST | `/api/ai/conversations/:id/messages` | 이어 묻기. 본문 `{text}`. 응답은 SSE |
 | GET | `/api/ai/problem/:problemId` | 최근 24시간 안의 마지막 분석. 없으면 `conversation: null` |
 | GET | `/api/ai/conversations/:id` | 대화 기록. 진행 중(`running`)이면 화면이 3초마다 다시 읽는다 |
@@ -332,7 +333,8 @@ MCP 서버는 의존성 `@dynatrace-oss/dynatrace-managed-mcp-server@2.0.0`으�
 | 도구 | 용도 | 단계 |
 |---|---|---|
 | `get_blast_graph` | BFF가 조립한 의존 그래프(§5.5)를 그대로 넘김. Claude가 관계를 하나씩 다시 탐색하지 않게 함 | Step 1 |
-| `usql_query` | RUM 세션과 사용자 행동 조회 | Step 2 🔍 |
+
+노드 분석에는 `get_blast_graph`를 주지 않는다. 이웃은 첫 메시지에 들어 있다. RUM 세션 조회(`usql_query`)는 만들지 않았다.
 
 ### 6.4 실행 루프 (`ai/loop.ts`)
 SDK의 Tool Runner 대신 **스트리밍 수동 루프**를 쓴다. 다음 제어가 필요하기 때문이다.
@@ -419,7 +421,8 @@ CREATE TABLE conversations (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL,            -- 'problem' | 'node' | 'security'
   subject TEXT NOT NULL,                              -- problemId 등
   user TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-  messages_json TEXT NOT NULL                         -- Anthropic messages 배열 원형
+  messages_json TEXT NOT NULL,                        -- Anthropic messages 배열 원형
+  window_json TEXT                                    -- 노드 분석이 본 구간 {from, to}
 );
 CREATE TABLE ai_usage (
   id INTEGER PRIMARY KEY, conversation_id TEXT, user TEXT, at TEXT NOT NULL,
@@ -617,7 +620,7 @@ ai:
 | D | 공통 데이터(서비스 상태 지표, 시간 구간별 호출 관계)와 **서비스 흐름** 화면. 메트릭 이름 확정 | 구현됨 |
 | E | **트래픽 맵**: 애플리케이션 → 서비스 → 워크로드·프로세스 그룹 → 호스트 | 구현됨 |
 | F | **Infra 맵**: 호스트와 그 위에서 실행되는 것, 자원 사용률 | 구현됨 |
-| G | **노드 분석**: 고른 노드를 Claude가 분석. Step 1의 루프, 한도, 패널을 함께 쓴다 | 예정 |
+| G | **노드 분석**: 고른 노드를 Claude가 분석. Step 1의 루프, 한도, 패널을 함께 쓴다 | 구현됨 |
 
 Management Zone과 태그 필터, Dynatrace 링크, 잘림 안내는 Step 1과 같은 방식으로 세 화면에 모두 넣는다.
 
@@ -638,7 +641,7 @@ Management Zone과 태그 필터, Dynatrace 링크, 잘림 안내는 Step 1과 �
 - `from`과 `to`는 **ISO-8601 시각만** 받는다. `now-2h` 같은 상대 표기는 400이다. 답 하나를 만드는 조회 여러 개가 모두 같은 구간을 봐야 하기 때문이다.
 - 필터, 빨간색 기준, 배치는 브라우저가 처리한다. 값을 바꿔도 다시 조회하지 않는다.
 - 화면 주소는 `/topology`가 트래픽 맵, `/topology?view=flow`가 서비스 흐름, `/topology?view=infra`가 Infra 맵이다. Infra 맵은 `&show=kubernetes\|processes`로 층을, `&select=<엔티티 ID>`로 고른 대상을 정한다. 보고 있는 화면의 데이터만 조회한다.
-- 노드 분석의 경로는 해당 PR에서 정한다.
+- 노드 분석은 `/api/ai/node/:entityId`(§4.3과 같은 SSE)다. POST 본문은 `{from, to, flag, language, timeZone}`이고, GET은 최근 24시간 안의 마지막 분석을 돌려준다. 대상은 서비스, 호스트, 쿠버네티스 워크로드, 프로세스 그룹, 웹·모바일 애플리케이션이며 다른 종류는 400이다. `flag`는 화면에서 그 노드를 빨갛게 만든 규칙이다(한 줄, 120자 이하).
 
 ### 15.3 데이터 매핑
 
@@ -689,9 +692,16 @@ Management Zone과 태그 필터, Dynatrace 링크, 잘림 안내는 Step 1과 �
 §5.2의 셀렉터 31개가 모두 대상 클러스터에 있다(2026-12-25, `npm run check:metrics -w server`). `shared/src/metricMap.ts`에 확인됨으로 표시했다. 이 확인은 **키가 있는지**만 본다. 화면이 실제로 쓰는 값은 그 화면을 만들 때 Dynatrace 값과 대조한다. 서비스 지표는 PR D에서 대조했고, RUM 키는 원본과 뜻이 같은지 아직 확인하지 않았다.
 
 ### 15.5 노드 분석에서 함께 고칠 것 (PR G)
-P-261236 평가에서 드러난 약점이다.
-1. 재시작 뒤 **처음 수집되기 시작한** 서비스를 성능 저하로 오해할 수 있다. 엔티티의 `firstSeenTms`를 근거로 준다.
-2. 도구 호출 25회를 효율적으로 쓰지 못한다. 자주 쓰는 지표는 첫 메시지에 미리 넣는다.
+P-261236 평가에서 드러난 약점과 고친 방법이다. 결과는 managed-api-notes §16에 있다.
+1. 재시작 뒤 **처음 수집되기 시작한** 서비스를 성능 저하로 오해할 수 있었다. 엔티티와 이웃의 `firstSeenTms`를 근거로 주고, 기준선이 없다는 뜻임을 지침에 적었다.
+2. 도구 호출 25회를 효율적으로 쓰지 못했다. BFF가 자주 쓰는 지표를 먼저 읽어 첫 메시지에 넣는다(`server/src/domain/nodeEvidence.ts`).
+
+첫 메시지에 넣는 것:
+- 대상의 지표: 화면 구간, 직전의 같은 길이, 하루 전, 일주일 전. 구간 안의 추이는 24칸 안팎이다.
+- 이웃의 지표(관계 종류마다 최대 12개), 최근 7일의 문제, 웹 애플리케이션이면 오류 종류별 개수.
+- 읽지 못한 것은 "읽지 못했다"고 적는다. 0으로 보이면 안 되기 때문이다.
+
+문제 분석에도 같은 자료를 넣는다. 대상은 근본 원인 엔티티이고, 없으면 영향받은 엔티티 중 처음 두 개다. 이벤트는 넣지 않는다. 화면용 토큰에 `events.read`가 없어 Claude가 MCP로 직접 읽는다.
 
 ### 15.6 완료 조건
 - 세 화면이 실제 데이터를 보여 주고, 표본 수치가 Dynatrace와 같다.

@@ -8,8 +8,8 @@ export type EntityValues<K extends string> = { values: Record<K, Map<string, num
  * `resolution=Inf` gives one value for the whole window, so a percentile is the window's own and not
  * an average of buckets. Every selector must split by exactly one entity dimension.
  */
-export const readPerEntity = async <K extends string>(dt: DtClient, window: { from: string; to: string }, selectors: Record<K, string>): Promise<EntityValues<K>> => {
-  const { result } = await dt.get<{ result: Series[] }>("/api/v2/metrics/query", { metricSelector: Object.values(selectors).join(","), ...window, resolution: "Inf" });
+export const readPerEntity = async <K extends string>(dt: DtClient, window: { from: string; to: string }, selectors: Record<K, string>, entitySelector?: string): Promise<EntityValues<K>> => {
+  const { result } = await dt.get<{ result: Series[] }>("/api/v2/metrics/query", { metricSelector: Object.values(selectors).join(","), ...window, resolution: "Inf", entitySelector });
   const entries = (Object.entries(selectors) as [K, string][]).map(([key, selector]) => {
     // The API rewrites a selector that has a filter (it drops quotes), so one asked for alone is taken as it comes.
     const series = result.find(({ metricId }) => metricId === selector) ?? (result.length === 1 ? result[0] : undefined);

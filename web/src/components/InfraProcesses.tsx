@@ -10,6 +10,7 @@ import type { InfraData } from "./InfraMapView";
 import { Details, InfraPanel, RuleControl, filterNothing, filterPhrase, formatPercent, matchesFilter, readPercentRule, recall, remember, Section, times, type PercentRule } from "./InfraPanel";
 import { GroupControl, Services, serverGroupings, shortName } from "./InfraServers";
 import type { NarrowedProps } from "./InfraWorkloads";
+import { NodeAnalyze } from "./NodeAnalyze";
 
 type InfraProcess = InfraProcessGroup;
 
@@ -93,6 +94,7 @@ const ProcessDetails = ({ process, data, rule, onClose, onOpenService, onOpenSer
       </div>
       <span className="flow-detail-sub">CPU and memory are shares of the whole server.</span>
       {process.link && <a className="entity-link" href={process.link} target="_blank" rel="noopener noreferrer">Open process group in Dynatrace<ExternalLinkIcon /></a>}
+      <NodeAnalyze key={process.id} id={process.id} name={process.name} kind="Process group" window={{ from: data.from, to: data.to }} flag={isRed(rule, process) ? ruleLabel(rule) : null} />
       {cpu === null && memory === null && <p className="virtual-note">No usage data: OneAgent in Discovery mode finds processes but does not measure them.</p>}
     </div>
     <Section title="Servers" empty="None." items={places.map((place) => <PlaceLine key={place.server} place={place} server={data.serverById.get(place.server)} onOpenServer={onOpenServer} />)} />
