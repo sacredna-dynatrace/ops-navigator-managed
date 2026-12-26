@@ -1,5 +1,6 @@
 /**
- * Conversations and what they cost (docs/design.md §6.7), and who handled which security signal (§16),
+ * Conversations and what they cost (docs/design.md §6.7), and who handled which security signal and
+ * the end-of-support dates (§16),
  * in the SQLite that Node has built in.
  * One process, one file: the calls are synchronous and short.
  */
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS security_triage (
   note TEXT NOT NULL, user TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS security_triage_key ON security_triage (finding_key, id);
+CREATE TABLE IF NOT EXISTS reference_data (name TEXT PRIMARY KEY, json TEXT NOT NULL);
 `;
 
 export class Store {
@@ -118,6 +120,16 @@ export class Store {
   triageHistory(key: string, limit: number): TriageChange[] {
     const rows = this.db.prepare("SELECT * FROM security_triage WHERE finding_key = ? ORDER BY id DESC LIMIT ?").all(key, limit) as Row[];
     return rows.map((row) => ({ ...triageOf(row), previous: String(row.previous) as TriageStatus }));
+  }
+
+  /** Data fetched from elsewhere and kept until the next fetch. */
+  saveReference(name: string, value: object) {
+    this.db.prepare("INSERT OR REPLACE INTO reference_data (name, json) VALUES (?, ?)").run(name, JSON.stringify(value));
+  }
+
+  reference<T>(name: string): T | null {
+    const row = this.db.prepare("SELECT json FROM reference_data WHERE name = ?").get(name) as Row | undefined;
+    return row ? JSON.parse(String(row.json)) as T : null;
   }
 
   conversationCost(id: string): number {

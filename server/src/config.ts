@@ -32,6 +32,10 @@ const AppYaml = z.object({
       problems: z.number().int().positive().default(500),
     }).prefault({}),
   }),
+  security: z.object({
+    /** Fetch end-of-support dates from endoflife.date once a week; off, the bundled table is used. */
+    fetchLifecycle: z.boolean().default(true),
+  }).prefault({}),
   ai: z.object({
     enabled: z.boolean().default(true),
     model: z.string().default("claude-opus-5-5"),

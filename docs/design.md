@@ -491,6 +491,7 @@ CREATE TABLE ai_usage (
    - 로컬 개발에서는 `auth.mode: none`으로 끄고 사용자를 `dev`로 둔다.
    - `BIND_HOST` 기본값은 `127.0.0.1`이다. VM에서는 내부 IP에만 바인딩하고, 방화벽으로 LB 헬스체크와 IAP 대역(`35.191.0.0/16`, `130.211.0.0/22`)만 허용한다.
 3. **데이터 반출:** Claude로 나가는 데이터는 문제 정보, 엔티티 이름, 축약한 지표와 로그다. 마스킹을 적용하고, 설정 `ai.enabled: false`로 AI 전체를 끌 수 있게 한다.
+   - endoflife.date에는 제품 이름만 보낸다(§16.5). `security.fetchLifecycle: false`로 끌 수 있다.
 4. **최소 권한:** 두 토큰 모두 읽기 스코프만 준다(§5.4).
 5. **도구 안전:** MCP 도구는 모두 읽기 전용이다 ✅. 입력 검증과 시간 범위 상한, 호출 수 상한을 둔다.
 6. **비용:** 사용자별·월별 한도를 두고(§6.4), 한도에 이르면 AI만 끄고 화면은 계속 동작하게 한다.
@@ -513,6 +514,8 @@ managed:
   uiBase:  https://managed.example.com/e/abcd-1234      # 딥링크용
   # httpsProxy: http://proxy:8080
   caps: { problems: 500 }
+security:
+  fetchLifecycle: true  # false면 endoflife.date에 요청하지 않고 번들된 표만 쓴다 (§16.5)
 ai:
   enabled: true
   model: claude-opus-5-5
@@ -573,7 +576,7 @@ ai:
   - forecast(Davis Analyzer)는 제외한다.
 - **Step 3 Security:** 원본은 Grail 로그를 대량 스캔하고 DQL `parse`로 웹, Windows, Linux 인증 로그를 분석한다. PoC 결과 Managed에서도 가능하다(2026-12-26). 상세 설계는 **§16**에 있다.
   - 트리아지 상태와 이력은 SQLite로 옮긴다.
-  - S/W 수명주기는 BFF 주간 작업(endoflife.date)과 번들된 표를 함께 쓴다.
+  - S/W 수명주기는 BFF가 1주일마다 받는 endoflife.date 날짜와 번들된 표를 함께 쓴다(§16.5).
 
 ---
 
@@ -713,7 +716,7 @@ P-261236 평가에서 드러난 약점과 고친 방법이다. 결과는 managed
 
 ## 16. Step 3 상세 설계: Security (2026-12-26)
 
-PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호별 Claude 분석이다. 이 절은 PR H를 다룬다.
+PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호별 Claude 분석이다. 16.1~16.4는 PR H, 16.5는 PR I를 다룬다.
 
 ### 16.1 범위
 | 원본 신호 | 이 앱 |
@@ -745,3 +748,20 @@ PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호
 - 표 하나(`security_triage`)에 변경을 한 줄씩 쌓고, 신호의 마지막 줄이 현재 상태다. 바꾼 사람과 시각은 BFF가 적는다.
 - 조치 완료·정상으로 둔 뒤에 신호가 다시 잡히면 "다시 발생"으로 되돌린다(원본과 같다).
 - 처리 상태는 AI를 꺼도 저장된다. 그래서 SQLite를 항상 연다.
+
+### 16.5 S/W 수명주기 (`domain/lifecycle.ts`)
+| 메서드 | 경로 | 내용 |
+|---|---|---|
+| GET | `/api/security/lifecycle` | 신호, 확인한 프로세스·호스트 수, 쓴 기준표, 잘림(`LifecycleResponse`) |
+| POST | `/api/security/lifecycle/refresh` | 기준표를 지금 받는다. 꺼져 있으면 409 |
+
+- **대상:** 화면의 기간과 상관없이 최근 2시간에 실행된 프로세스와 호스트(`entities.read`). Java, Node.js, PHP, Python, nginx, Apache httpd, Tomcat, .NET과 호스트 OS를 본다. Go와 Spring Boot는 보지 않는다.
+- **판정:** 지원 종료 뒤는 높음, 180일 안은 중간, 365일 안은 낮음이다. 그보다 길면 신호가 아니다. 종료일 당일까지는 지원 중으로 본다(UTC).
+- 버전을 모르거나 기준표에 없으면 버리지 않고 '낮음'으로 보여 준다.
+- **묶기:** 제품 버전 × 호스트 그룹이 한 신호다. 업그레이드 작업 하나에 해당한다.
+- **Java는 공급사의 날짜를 쓴다.** Corretto, Oracle, Temurin의 표만 있어서 나머지(Debian, Red Hat 등)는 Temurin 날짜로 판단하고 그렇게 적는다.
+- **빼는 것:** OS에 딸린 Python과 Dynatrace에 딸린 Java. 그 제품이 함께 올린다. 뺀 개수는 화면에 적는다.
+- **기준표(`domain/lifecycleDates.ts`):** 화면을 열 때 표가 1주일보다 오래되었으면 뒤에서 새로 받는다. 받는 동안은 기다리지 않고 이전 표로 판정한다. 제품별로 실패하면 그 제품만 이전 날짜를 쓰고, 모두 실패하면 이유를 화면에 적고 1시간 뒤에 다시 시도한다. SQLite `reference_data` 표에 둔다.
+- **처리 상태:** 지원 종료 전에 조치 완료·정상으로 둔 항목은 종료일이 지나면 "다시 발생"이 된다. 종료 뒤에 그렇게 두면 그 버전이 계속 실행되어도 닫힌 채로 있다(원본과 같다).
+- 원본에 없던 Container-Optimized OS를 표에 넣었다(GKE 노드).
+- 한계: 배포판이 보안 패치를 넣어 주는 패키지(예: RHEL의 nginx)는 원래 프로젝트의 날짜로 판단한다. 근거 문구에 그렇게 적는다.

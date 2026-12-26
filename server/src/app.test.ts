@@ -14,6 +14,7 @@ const config = {
     name: "Test", apiBase: "https://managed.example.com/e/env", concurrency: 2, timeoutMs: 1000,
     caps: { problems: 10 },
   },
+  security: { fetchLifecycle: false },
   ai: {
     enabled: true, model: "claude-opus-5-5", effort: { analysis: "high", followUp: "medium" },
     limits: { toolCallsPerRun: 1, turnsPerRun: 1, inputTokensPerRun: 1, runsPerUserPerDay: 1, monthlyUsd: 1 },

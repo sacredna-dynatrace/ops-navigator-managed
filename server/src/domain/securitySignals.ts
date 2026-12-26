@@ -9,7 +9,7 @@
  *   /.env, /.git/config and /.git/HEAD with 870, 872 and 898 bytes.
  * - A request two proxies logged is one request, and the line that knows the public address is kept.
  */
-import { SEC_LIST_CAP, SEC_SAMPLES, type Counted, type SecFinding, type SecKind, type SecSeverity } from "@opsnav/shared/security";
+import { SEC_LIST_CAP, SEC_SAMPLES, type Counted, type SecFinding, type LogKind, type SecSeverity } from "@opsnav/shared/security";
 import type { LogRecord } from "../dt/logs.js";
 import { DEFAULT_PAGE_ACTION, KINDS, NOT_SERVED_ACTION, NOTES, type Note } from "./securityText.js";
 
@@ -25,7 +25,7 @@ export const isInternalIp = (ip: string): boolean => {
 };
 
 /** One request or one connection. */
-type Hit = { kind: SecKind; record: LogRecord; line: string; ip: string; account: string; path: string; status: number | null; /** Of the answer's body. */ bytes: number };
+type Hit = { kind: LogKind; record: LogRecord; line: string; ip: string; account: string; path: string; status: number | null; /** Of the answer's body. */ bytes: number };
 
 const count = (values: string[]): Counted[] => {
   const counts = new Map<string, number>();
@@ -107,7 +107,7 @@ export const webHits = (records: LogRecord[]): Hit[] => {
       const text = `${line}\n${decoded(target)}`.toLowerCase();
       const path = target.split("?")[0]!;
       const status = Number(code);
-      const kind: SecKind | null = TOOLS.test(text) ? "scanner_tool" : INJECTION.test(text) ? "injection" : PROBE.test(decoded(path).toLowerCase()) ? "probe_path" : status === 401 || status === 403 ? "auth_denied" : null;
+      const kind: LogKind | null = TOOLS.test(text) ? "scanner_tool" : INJECTION.test(text) ? "injection" : PROBE.test(decoded(path).toLowerCase()) ? "probe_path" : status === 401 || status === 403 ? "auth_denied" : null;
       if (!kind) continue;
       const agent = line.match(/"([^"]*)"/g)?.[2] ?? "";
       seen.push({
@@ -216,7 +216,7 @@ export const logonHits = (records: LogRecord[]): Hit[] => {
   for (const record of records) {
     for (const line of record.content.split(/\r?\n/)) {
       const [, ip = "", port = ""] = FROM.exec(line) ?? [];
-      const add = (kind: SecKind, account = "", from = ip): Hit => ({ kind, record, line, ip: from, account, path: "", status: null, bytes: 0 });
+      const add = (kind: LogKind, account = "", from = ip): Hit => ({ kind, record, line, ip: from, account, path: "", status: null, bytes: 0 });
       if (ATTACK_STRING.test(line)) {
         hits.push(add("auth_injection", "", ip || (line.match(ADDRESS)?.[0] ?? "")));
         continue;
