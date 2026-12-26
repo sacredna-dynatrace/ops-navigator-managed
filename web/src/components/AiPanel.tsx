@@ -4,10 +4,9 @@ import { Markdown } from "@dynatrace/strato-components/content";
 import { TextArea, ToggleButtonGroup } from "@dynatrace/strato-components/forms";
 import { Sheet } from "@dynatrace/strato-components/overlays";
 import type { AiExchange, AiStep, AnswerLanguage } from "@opsnav/shared/api-types";
-import type { Problem } from "@opsnav/shared/problem";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
-import { useAnalysis } from "../hooks/useAnalysis";
+import { useAnalysis, type AnalysisSource } from "../hooks/useAnalysis";
 import { formatWhen } from "../pages/blastText";
 import { paletteVars } from "../theme/colors";
 
@@ -34,10 +33,13 @@ const storeLanguage = (language: AnswerLanguage) => { try { window.localStorage.
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const usd = (value: number) => `US$${value.toFixed(2)}`;
 
-export const AiPanel = ({ problem, onClose }: { problem: Problem; onClose: () => void }) => {
+/** `title` is short, for the sheet's heading; `intro` says what an analysis does before there is one. Keep the object the same between renders. */
+export type AnalysisSubject = AnalysisSource & { title: string; heading: string; meta: string; intro: string };
+
+export const AiPanel = ({ subject, onClose }: { subject: AnalysisSubject; onClose: () => void }) => {
   const [language, setLanguage] = useState<AnswerLanguage>(readLanguage);
   const [question, setQuestion] = useState("");
-  const analysis = useAnalysis(problem.problemId, { language, timeZone });
+  const analysis = useAnalysis(subject, { language, timeZone });
   const { phase, exchanges, busy, error, notice } = analysis;
   // Read again when a run starts or ends.
   const usage = useApi(api.aiUsage, { key: String(busy), keepPrevious: true });
@@ -49,11 +51,11 @@ export const AiPanel = ({ problem, onClose }: { problem: Problem; onClose: () =>
     analysis.ask(text);
   };
 
-  return <Sheet title={`Claude 분석 · ${problem.displayId}`} show onDismiss={onClose} actions={<Button onClick={onClose}>닫기</Button>}>
+  return <Sheet title={`Claude 분석 · ${subject.title}`} show onDismiss={onClose} actions={<Button onClick={onClose}>닫기</Button>}>
     <div className="ai-panel" style={paletteVars as React.CSSProperties}>
       <div>
-        <strong>{problem.title}</strong>
-        <p className="ai-meta">{problem.originEntity?.name ?? `엔티티 ${problem.affected.length}개`} · {formatWhen(problem.start)}{analysis.createdAt ? ` · 분석 시작 ${formatWhen(analysis.createdAt)}` : ""}</p>
+        <strong>{subject.heading}</strong>
+        <p className="ai-meta">{subject.meta}{analysis.createdAt ? ` · 분석 시작 ${formatWhen(analysis.createdAt)}` : ""}{analysis.window ? ` · 분석한 구간 ${formatWhen(analysis.window.from)} ~ ${formatWhen(analysis.window.to)}` : ""}</p>
       </div>
       <div className="ai-toolbar">
         <ToggleButtonGroup value={language} onChange={(value) => { const next: AnswerLanguage = value === "en" ? "en" : "ko"; setLanguage(next); storeLanguage(next); }} aria-label="답변 언어">
@@ -65,7 +67,7 @@ export const AiPanel = ({ problem, onClose }: { problem: Problem; onClose: () =>
           : <Button variant="emphasized" onClick={() => void analysis.analyze()} disabled={phase === "loading"}>{exchanges.length > 0 ? "다시 분석" : "분석 시작"}</Button>}
       </div>
       {phase === "loading" && <p className="ai-meta">이전 분석을 찾는 중…</p>}
-      {phase === "idle" && exchanges.length === 0 && !error && <p className="ai-meta">Claude가 Dynatrace의 문제, 지표, 이벤트, 로그를 조회해 원인을 찾습니다. 보통 1~3분 걸립니다. 패널을 닫아도 분석은 계속됩니다.</p>}
+      {phase === "idle" && exchanges.length === 0 && !error && <p className="ai-meta">{subject.intro}</p>}
       {exchanges.map((exchange, index) => <Exchange key={index} exchange={exchange} running={busy && index === exchanges.length - 1} />)}
       {notice === "cancelled" && <p className="ai-meta">중단했습니다. 여기까지의 조회 결과를 바탕으로 이어서 질문할 수 있습니다.</p>}
       {notice === "limited" && <p className="ai-meta">조회 한도에 도달해, 그때까지 모은 근거로 답했습니다.</p>}
@@ -88,7 +90,7 @@ const Exchange = ({ exchange: { question, steps, answer }, running }: { exchange
   const calls = steps.filter((step) => step.kind === "tool").length;
   return <section className="ai-exchange" aria-busy={running}>
     {question !== null && <p className="ai-question">{question}</p>}
-    {(steps.length > 0 || running) && <details className="ai-steps" open={running && !answer}>
+    {(steps.length > 0 || running) && <details className={`ai-steps${answer ? " has-answer" : ""}`} open={running && !answer}>
       <summary>{running && !answer ? `조사 중… (조회 ${calls}건)` : `조사 과정 (조회 ${calls}건)`}</summary>
       <ol>{steps.map((step, index) => <Step key={index} step={step} />)}</ol>
     </details>}

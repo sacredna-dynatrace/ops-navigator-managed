@@ -10,6 +10,7 @@ import { api } from "../api/client";
 import { useApi, type ApiState } from "../api/useApi";
 import { useFullScreen } from "../hooks/useFullScreen";
 import { CapControl, readCap } from "./CapControl";
+import { NodeAnalyze } from "./NodeAnalyze";
 import { PerColumnControl, readPerColumn } from "./PerColumnControl";
 import { RefreshControl, type RefreshControlProps } from "./RefreshControl";
 import type { InfraLayer } from "./InfraMapView";
@@ -68,7 +69,7 @@ const figures = ({ service, app, workload, host }: TrafficNode): Row[] => {
 
 const layerOf = (node: TrafficNode): InfraLayer => (node.kind === "infrastructure" ? "servers" : node.processGroup ? "processes" : "kubernetes");
 
-const Details = ({ node, nodes, edges, onSelect, onOpenFlow, onOpenInfra }: { node: TrafficNode; nodes: ReadonlyMap<string, TrafficNode>; edges: TrafficEdge[]; onSelect: (id: string | null) => void; onOpenFlow: (start: FlowStartParam) => void; onOpenInfra: (layer: InfraLayer, id: string) => void }) => {
+const Details = ({ node, nodes, edges, window, onSelect, onOpenFlow, onOpenInfra }: { node: TrafficNode; window: { from: string; to: string }; nodes: ReadonlyMap<string, TrafficNode>; edges: TrafficEdge[]; onSelect: (id: string | null) => void; onOpenFlow: (start: FlowStartParam) => void; onOpenInfra: (layer: InfraLayer, id: string) => void }) => {
   const rows = figures(node);
   const links = edges.filter((edge) => edge.source === node.id || edge.target === node.id);
   return <aside className="details-panel flow-details" aria-label={`${node.name} details`}>
@@ -81,6 +82,7 @@ const Details = ({ node, nodes, edges, onSelect, onOpenFlow, onOpenInfra }: { no
       {node.virtual && <p className="virtual-note">Nothing monitored calls these services, so their requests come from outside: browsers without RUM, API clients, batch jobs. This stands in for those callers, and its rate is the services’ own.</p>}
       {node.monitoringMode === "INFRASTRUCTURE" && links.length === 0 && <p className="virtual-note">Infrastructure-only monitoring: OneAgent creates no services on this host, so no traffic path reaches it.</p>}
       {node.link && <a className="entity-link" href={node.link} target="_blank" rel="noopener noreferrer">Open {node.name} in Dynatrace<ExternalLinkIcon /></a>}
+      {!node.virtual && <NodeAnalyze key={node.id} id={node.id} name={node.name} kind={nodeKindLabel(node)} window={window} flag={node.problems > 0 ? "with an open problem" : null} />}
       {!node.virtual && (node.kind === "service" || node.kind === "rum") && <div className="flow-restart"><Button size="condensed" onClick={() => onOpenFlow(node.kind === "rum" ? { app: node.id } : { service: node.id })}>Show the service flow from here</Button></div>}
       {(node.kind === "paas" || node.kind === "infrastructure") && <div className="flow-restart"><Button size="condensed" onClick={() => onOpenInfra(layerOf(node), node.id)}>Show in the infra map</Button></div>}
       {rows.length > 0 && <><hr /><div className="health-grid">{rows.map((row) => <div key={row.label}><span>{row.label}</span><b className={row.critical ? "is-critical" : undefined}>{row.value}</b></div>)}</div></>}
@@ -192,7 +194,7 @@ export const TrafficMapView = ({ traffic, refresh, onOpenFlow, onOpenInfra }: { 
                 // The headings count whole columns; a path shows its own.
                 : <TrafficOverview nodes={nodes} layout={drawn} columnCounts={pathFocus ? new Map() : columnCounts} selectedId={selected?.id ?? null} onSelect={select} view={view} />}
             </div>
-            {selected && <Details node={selected} nodes={byId} edges={edges} onSelect={setSelectedId} onOpenFlow={onOpenFlow} onOpenInfra={onOpenInfra} />}
+            {selected && data && <Details node={selected} nodes={byId} edges={edges} window={{ from: data.from, to: data.to }} onSelect={setSelectedId} onOpenFlow={onOpenFlow} onOpenInfra={onOpenInfra} />}
           </div>
         </>}
     </section>

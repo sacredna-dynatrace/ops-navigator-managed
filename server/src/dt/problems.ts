@@ -23,7 +23,7 @@ const PAGE_SIZE = 500;
 /** A string inside a selector: `~` escapes. */
 export const quoted = (value: string) => `"${value.replace(/[~"]/g, "~$&")}"`;
 
-export type ProblemFilter = { from: string; to: string; zone?: string | undefined; tags: string[]; /** Open problems only. */ open?: boolean };
+export type ProblemFilter = { from: string; to: string; zone?: string | undefined; tags: string[]; /** Open problems only. */ open?: boolean; /** Only problems this entity is part of. */ entity?: string };
 
 export const readProblems = async (dt: DtClient, links: Links, filter: ProblemFilter, cap: number): Promise<ProblemsResponse> => {
   const selector = [
@@ -33,7 +33,7 @@ export const readProblems = async (dt: DtClient, links: Links, filter: ProblemFi
     ...(filter.tags.length > 0 ? [`entityTags(${filter.tags.map(quoted).join(",")})`] : []),
   ].join(",");
   const page = await dt.pages<ApiProblem>("/api/v2/problems", {
-    from: filter.from, to: filter.to, pageSize: Math.min(PAGE_SIZE, cap), problemSelector: selector || undefined,
+    from: filter.from, to: filter.to, pageSize: Math.min(PAGE_SIZE, cap), problemSelector: selector || undefined, entitySelector: filter.entity && `entityId("${filter.entity}")`,
     // Open problems first, so the cap cuts old closed ones.
     sort: "+status,-startTime",
   }, "problems", cap);

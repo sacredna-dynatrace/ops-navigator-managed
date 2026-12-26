@@ -114,8 +114,10 @@ export type AiExchange = { question: string | null; steps: AiStep[]; answer: str
 
 export type AiConversation = {
   id: string;
-  /** The problem it is about. */
+  /** The problem or the entity it is about. */
   subject: string;
+  /** The timeframe a node analysis covers; null for a problem. */
+  window: { from: string; to: string } | null;
   createdAt: string;
   updatedAt: string;
   running: boolean;

@@ -62,9 +62,12 @@ export const api = {
   trafficMap: (window: { from: string; to: string }) => getJson<TrafficMapResponse>(`/api/topology/traffic?${new URLSearchParams(window)}`),
   aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
   latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),
+  latestNodeAnalysis: (entityId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/node/${encodeURIComponent(entityId)}`),
   conversation: (id: string) => getJson<AiConversation>(`/api/ai/conversations/${id}`),
   analyze: (problemId: string, options: { language: AnswerLanguage; timeZone: string }, onEvent: (event: AiEvent) => void) =>
     run(`/api/ai/problem/${encodeURIComponent(problemId)}`, options, onEvent),
+  analyzeNode: (entityId: string, options: { language: AnswerLanguage; timeZone: string; from: string; to: string; flag: string | null }, onEvent: (event: AiEvent) => void) =>
+    run(`/api/ai/node/${encodeURIComponent(entityId)}`, options, onEvent),
   ask: (id: string, text: string, onEvent: (event: AiEvent) => void) => run(`/api/ai/conversations/${id}/messages`, { text }, onEvent),
   cancel: async (id: string) => { await post(`/api/ai/conversations/${id}/cancel`, {}, "application/json"); },
 };

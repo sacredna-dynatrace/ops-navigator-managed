@@ -13,6 +13,7 @@ import { DtError, type DtClient } from "./dt/client.js";
 import { linksTo } from "./dt/links.js";
 import { readZones } from "./dt/zones.js";
 import { BlastRadius } from "./domain/blastRadius.js";
+import { readNodeEvidence } from "./domain/nodeEvidence.js";
 import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
 import { topologyRoutes } from "./routes/topology.js";
@@ -73,8 +74,11 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
 
   const links = linksTo(uiBaseOf(config));
   const blast = dt ? new BlastRadius(dt, links, config.managed.caps.problems) : null;
-  const analyst = deps.ai && blast
-    ? new Analyst({ ...deps.ai, source: blast, ai: config.ai, log: (event, message) => app.log.info(event, message) })
+  const analyst = deps.ai && blast && dt
+    ? new Analyst({
+      ...deps.ai, source: { detail: (id) => blast.detail(id), graph: (id) => blast.graph(id), evidence: (id, window) => readNodeEvidence({ dt, links }, id, window) },
+      ai: config.ai, log: (event, message) => app.log.info(event, message),
+    })
     : null;
   app.addHook("preClose", async () => analyst?.stop());
   /** Why an analysis cannot start now, whoever asks; null when it can. */

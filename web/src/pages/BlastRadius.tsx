@@ -9,7 +9,7 @@ import type { Truncation } from "@opsnav/shared/api-types";
 import type { EntityRef, Problem } from "@opsnav/shared/problem";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
-import { AiPanel } from "../components/AiPanel";
+import { AiPanel, type AnalysisSubject } from "../components/AiPanel";
 import { BlastRadiusGraph } from "../components/BlastRadiusGraph";
 import { ProblemTrend, type TimeRange } from "../components/ProblemTrend";
 import { RefreshControl } from "../components/RefreshControl";
@@ -67,6 +67,13 @@ export const BlastRadius = () => {
   const resolved = useMemo(() => resolveTimeframe(timeframe, refreshedAt), [timeframe, refreshedAt]);
   /** The problem the analysis panel is open for. Its own state: a refresh may change the selection under it. */
   const [analyzed, setAnalyzed] = useState<Problem | null>(null);
+  const subject = useMemo<AnalysisSubject | null>(() => analyzed && {
+    key: analyzed.problemId, title: analyzed.displayId, heading: analyzed.title,
+    meta: `${analyzed.originEntity?.name ?? `엔티티 ${analyzed.affected.length}개`} · ${formatWhen(analyzed.start)}`,
+    intro: "Claude가 Dynatrace의 문제, 지표, 이벤트, 로그를 조회해 원인을 찾습니다. 보통 1~3분 걸립니다. 패널을 닫아도 분석은 계속됩니다.",
+    latest: () => api.latestAnalysis(analyzed.problemId),
+    start: (options, onEvent) => api.analyze(analyzed.problemId, options, onEvent),
+  }, [analyzed]);
   const config = useApi(api.config);
   const zones = useApi(api.zones);
   const tagOptions = useApi(api.tags);
@@ -217,7 +224,7 @@ export const BlastRadius = () => {
         </div> : <div className="path-detail"><p>Problem details appear here.</p></div>}
       </aside>
     </section>
-    {analyzed && <AiPanel key={analyzed.problemId} problem={analyzed} onClose={() => setAnalyzed(null)} />}
+    {subject && <AiPanel key={subject.key} subject={subject} onClose={() => setAnalyzed(null)} />}
   </main>;
 };
 

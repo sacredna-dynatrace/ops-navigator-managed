@@ -9,6 +9,7 @@ import type { InfraBlock, InfraGroup } from "./InfraBlocks";
 import type { InfraData, LayerProps } from "./InfraMapView";
 import { Details, InfraPanel, RuleControl, filterNothing, filterPhrase, formatPercent, matchesFilter, readPercentRule, recall, remember, Section, times, type PercentRule } from "./InfraPanel";
 import { Services } from "./InfraServers";
+import { NodeAnalyze } from "./NodeAnalyze";
 
 /** What draws a workload red, and what groups them - remembered per browser. */
 type WorkloadRuleKind = "memory" | "cpu" | "pods" | "problem";
@@ -86,6 +87,7 @@ const WorkloadDetails = ({ workload, data, rule, onClose, onOpenService, onOpenS
       </div>
       {workload.cluster && <span className="flow-detail-sub">Cluster {workload.cluster}</span>}
       {workload.link && <a className="entity-link" href={workload.link} target="_blank" rel="noopener noreferrer">Open workload in Dynatrace<ExternalLinkIcon /></a>}
+      <NodeAnalyze key={workload.id} id={workload.id} name={workload.name} kind={kindLabel(workload.kind)} window={{ from: data.from, to: data.to }} flag={isRed(rule, workload) ? ruleLabel(rule) : null} />
     </div>
     <Section title="Containers, average per pod" empty="No container data: it comes from OneAgent on the node." items={workload.containers.map((item) => <ContainerLine key={item.name} container={item} />)} />
     <Section title="Nodes" empty="No pod at the end of this timeframe." items={servers.map(({ id, pods, name }) => <li key={id}><button type="button" title="Show this server" onClick={() => onOpenServer(id)}>{name}</button> {times(pods)}</li>)} />
