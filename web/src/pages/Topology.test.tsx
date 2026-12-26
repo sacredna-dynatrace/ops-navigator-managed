@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AppRoot } from "@dynatrace/strato-components/core";
-import type { FlowService, ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
+import type { FlowService, InfraMapResponse, ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
 import type { TrafficEdge, TrafficNode } from "@opsnav/shared/trafficMap";
+import type { InfraServer, InfraWorkload } from "@opsnav/shared/infraMap";
 import { Topology } from "./Topology";
 
 const service = (id: string, name: string, calls: string[], failureRate = 0): FlowService => ({
@@ -108,5 +109,64 @@ describe("Topology, traffic map", () => {
     fireEvent.click((await screen.findAllByText("Top N"))[0]!);
     expect(document.querySelectorAll(".topology-node")).toHaveLength(4);
     expect([...document.querySelectorAll(".topology-band title")].map((title) => title.textContent)).toEqual(["Login → backend: 5.00 req/min · 0.00% failed"]);
+  });
+});
+
+describe("Topology, infra map", () => {
+  const server = (id: string, over: Partial<InfraServer> = {}): InfraServer => ({ id, kind: "host", name: id, hostName: null, isNode: false, cluster: null, hostGroup: null, os: "LINUX", cores: 4, memoryBytes: 2 ** 34, monitoringMode: "FULL_STACK", cpu: 10, memory: 20, disk: 30, problems: 0, link: null, services: [], tags: [], zones: [], ...over });
+  const workload = (id: string, on: string, over: Partial<InfraWorkload> = {}): InfraWorkload => ({ id, name: id, namespace: "shop", kind: "KUBERNETES_DEPLOYMENT", cluster: "gke", cpu: null, memory: 50, desired: 1, missing: 0, problems: 0, link: null, containers: [], servers: [{ id: on, pods: 1 }], services: [], tags: [], zones: [], ...over });
+  const INFRA: InfraMapResponse = {
+    from: FLOW.from, to: FLOW.to, failed: [], truncated: [], emptyWorkloads: 3, serviceNames: { "SERVICE-1": "Frontend" },
+    servers: [server("node-1", { isNode: true, cluster: "gke", cpu: 95, services: ["SERVICE-1"] }), server("node-2", { isNode: true, cluster: "gke" }), server("vm-1")],
+    workloads: [workload("backend", "node-1", { containers: [{ name: "app", cpuUsed: 20, cpuLimit: null, cpuPercent: 0.5, memoryUsed: 2 ** 29, memoryLimit: 2 ** 30, memoryPercent: 50 }] }), workload("worker", "node-2")],
+    processGroups: [{ id: "PG-1", name: "MSSQL", technologies: ["MICROSOFT_SQL_SERVER"], places: [{ server: "vm-1", cpu: 3, memory: 9, processes: [{ id: "P-1", link: null }] }], problems: 0, link: null, services: [], tags: [], zones: [] }],
+  };
+  const TRAFFIC: TrafficMapResponse = { from: FLOW.from, to: FLOW.to, failed: [], truncated: [], emptyWorkloads: 0, openProblems: 0, offMap: [], edges: [], nodes: [{ id: "backend", name: "backend", kind: "paas", subtitle: "", value: 1, unit: "pods", problems: 0, link: null, tags: [], zones: [] }] };
+  const open = async (url: string, infra: Partial<InfraMapResponse> | Response = {}) => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => (path.startsWith("/api/topology/infra?") ? (infra instanceof Response ? infra : Response.json({ ...INFRA, ...infra })) : Response.json(path.startsWith("/api/topology/traffic?") ? TRAFFIC : path.startsWith("/api/topology/flow?") ? FLOW : { zones: [], truncated: [] }))));
+    show(url);
+  };
+
+  it("opens on the server in the address, with what runs on it, and leads on to a workload and back", async () => {
+    await open("/topology?view=infra&select=node-1");
+    const details = await screen.findByLabelText("node-1 details");
+    expect(details.textContent).toContain("CPU95%");
+    expect(details.textContent).toContain("Workloads (1)backend");
+    expect(details.textContent).toContain("Services (1)Frontend");
+    expect(document.body.textContent).toContain("3 in total, 2 of them Kubernetes nodes grouped by cluster · 1 with CPU ≥ 80%");
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => /\/(flow|traffic)/.test(String(path)))).toBe(false);
+    fireEvent.click(screen.getByTitle("Show this workload"));
+    const next = await screen.findByLabelText("backend details");
+    expect(next.textContent).toContain("Memory 512 MiB of 1.0 GiB (50%)");
+    // A container without a limit has no percentage of it.
+    expect(next.textContent).toContain("CPU 20 mCPU, no limit");
+    expect(document.body.textContent).toContain("2 workloads in 1 cluster · 3 without a pod, not shown");
+    fireEvent.click(screen.getByTitle("Show this server"));
+    expect(await screen.findByLabelText("node-1 details")).toBeTruthy();
+  });
+
+  it("narrows the other layers to the selected server", async () => {
+    await open("/topology?view=infra&select=node-2");
+    await screen.findByLabelText("node-2 details");
+    fireEvent.click(screen.getAllByText("Kubernetes")[0]!);
+    expect(document.body.textContent).toContain("Workloads on node-2 · 1 workload");
+  });
+
+  it("is reached from the traffic map with the node selected", async () => {
+    await open("/topology");
+    await nodes();
+    fireEvent.click(document.querySelector(".flow-node")!);
+    fireEvent.click((await screen.findAllByText("Show in the infra map"))[0]!);
+    expect(await screen.findByLabelText("backend details")).toBeTruthy();
+    expect(screen.getByText("TOPOLOGY / INFRA MAP")).toBeTruthy();
+  });
+
+  it("says what is missing, and when nothing could be read", async () => {
+    await open("/topology?view=infra", { failed: [{ part: "Pods", message: "nope" }], truncated: [{ kind: "processes", count: 20000, cap: 20000 }] });
+    expect((await screen.findByRole("alert")).textContent).toContain("Pods: nope");
+    expect(screen.getByText(/processes: first 20,000/)).toBeTruthy();
+    cleanup();
+    await open("/topology?view=infra", Response.json({ message: "entities unavailable" }, { status: 502 }));
+    expect(await screen.findByText("The infra map could not be read.")).toBeTruthy();
   });
 });

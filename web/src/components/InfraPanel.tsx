@@ -1,9 +1,11 @@
-import React, { useEffect, useRef } from "react";
-import type { Timeframe } from "@dynatrace/strato-components/core";
+import React from "react";
 import { NumberInputV2, Select, Switch } from "@dynatrace/strato-components/forms";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { Text } from "@dynatrace/strato-components/typography";
-import { MaximizeIcon, MinimizeIcon, XmarkIcon } from "@dynatrace/strato-icons";
+import { XmarkIcon } from "@dynatrace/strato-icons";
+import type { InfraMapResponse } from "@opsnav/shared/api-types";
+import type { ApiState } from "../api/useApi";
+import type { FullScreen } from "../hooks/useFullScreen";
 import { InfraBlocks, type InfraGroup } from "./InfraBlocks";
 import { RefreshControl, type RefreshControlProps } from "./RefreshControl";
 import { FullScreenButton, ZoomControl, useZoom } from "./ZoomControl";
@@ -55,28 +57,14 @@ export const RuleControl = <K extends string>({ names, value, onChange }: { name
   </div>;
 };
 
-/**
- * A relative timeframe resolves to new timestamps on a refresh, which reruns the queries by itself.
- * A fully absolute one resolves to the same window, so it has to be refetched explicitly.
- */
-export const useRefetchOnRefresh = (timeframe: Timeframe, refreshedAt: number, refetch: () => Promise<void>) => {
-  const isAbsolute = timeframe.from.type === "iso8601" && timeframe.to.type === "iso8601";
-  const lastRefresh = useRef(refreshedAt);
-  useEffect(() => {
-    if (lastRefresh.current === refreshedAt) return;
-    lastRefresh.current = refreshedAt;
-    if (isAbsolute) void refetch();
-  }, [isAbsolute, refetch, refreshedAt]);
-};
-
 const ITEMS_SHOWN = 40;
-type SectionProps = { title: string; isLoading: boolean; error: string | null; empty: string; items: React.ReactNode[] };
-export const Section = ({ title, isLoading, error, empty, items }: SectionProps) => <div>
-  <div className="detail-type">{title}{isLoading || error ? "" : ` (${items.length})`}</div>
+type SectionProps = { title: string; empty: string; items: React.ReactNode[] };
+export const Section = ({ title, empty, items }: SectionProps) => <div>
+  <div className="detail-type">{title} ({items.length})</div>
   <ul className="flow-relations">
     {items.slice(0, ITEMS_SHOWN)}
     {items.length > ITEMS_SHOWN && <li className="flow-start-meta">+ {items.length - ITEMS_SHOWN} more</li>}
-    {items.length === 0 && <li>{isLoading ? "Loading…" : error ? `Could not be read: ${error}` : empty}</li>}
+    {items.length === 0 && <li>{empty}</li>}
   </ul>
 </div>;
 export const times = (count: number) => (count > 1 ? <span className="flow-start-meta">× {count}</span> : null);
@@ -89,28 +77,33 @@ export const Details = ({ name, facts, onClose, children }: { name: string; fact
   </aside>
 );
 
-/** What the selected segment and tags narrowed a layer to. */
-export type InfraFiltering = { segment: boolean; tags: boolean };
-const filterNames = (by: InfraFiltering) => [by.segment ? "segment" : "", by.tags ? "tags" : ""].filter(Boolean).join(" and ");
+/** The management zone and the tags the map is narrowed to. */
+export type InfraFiltering = { zone: string | null; tags: string[] };
+type Labels = { zones: string[]; tags: string[] };
+/**
+ * In the zone, and with one of the tags. What runs on a server (`on`) also counts through it: zone and
+ * tag rules often name hosts and services only, and would leave the workloads out.
+ */
+export const matchesFilter = ({ zone, tags }: InfraFiltering, own: Labels, on: (Labels | undefined)[] = []) => {
+  const all = [own, ...on.filter((server) => server !== undefined)];
+  return (!zone || all.some(({ zones }) => zones.includes(zone))) && (tags.length === 0 || all.some((labels) => labels.tags.some((tag) => tags.includes(tag))));
+};
+const filterNames = (by: InfraFiltering) => [by.zone ? "management zone" : "", by.tags.length > 0 ? "tags" : ""].filter(Boolean).join(" and ");
 /** " · 12 of 219 servers match the tags", or nothing with no filter. */
-export const filterPhrase = (by: InfraFiltering, matched: number, total: number, noun: string) => (by.segment || by.tags ? ` · ${matched} of ${total} ${noun} match the ${filterNames(by)}` : "");
-/** Said in the graph's place when the filter leaves nothing. A service tag from another page usually matches no infrastructure. */
-export const filterNothing = (by: InfraFiltering, noun: string) => `No ${noun} matches the selected ${filterNames(by)}.${by.tags ? " Infrastructure tags are those of hosts, Kubernetes nodes and process groups, not of services." : ""}`;
-
-/** Full screen belongs to the view, not to a layer: switching layers must not leave it. */
-export type FullScreen = { isFull: boolean; toggle: () => void };
+export const filterPhrase = (by: InfraFiltering, matched: number, total: number, noun: string, onServers = false) => (by.zone || by.tags.length > 0 ? ` · ${matched} of ${total} ${noun} match the ${filterNames(by)}${onServers ? ", or run on a server that does" : ""}` : "");
+/** Said in the graph's place when the filter leaves nothing. */
+export const filterNothing = (by: InfraFiltering, noun: string) => `No ${noun} matches the selected ${filterNames(by)}.`;
 
 type InfraPanelProps = {
+  infra: ApiState<InfraMapResponse>;
   full: FullScreen;
   refresh: RefreshControlProps;
   /** The layer switch and the grouping, beside the title. */
   picker: React.ReactNode;
-  /** The segment and tag controls, first among the controls. */
+  /** The zone and tag controls, first among the controls. */
   filters: React.ReactNode;
-  state: { isLoading: boolean; isFetching: boolean; errors: { label: string; message: string }[]; truncated: string[] };
   /** Whether there is anything to show at all, filters aside. */
   hasData: boolean;
-  loadingText: string;
   emptyText: string;
   summary: React.ReactNode;
   legend: React.ReactNode;
@@ -127,14 +120,14 @@ type InfraPanelProps = {
   details: React.ReactNode;
 };
 
-export const InfraPanel = ({ full: { isFull, toggle }, refresh, picker, filters, state, hasData, loadingText, emptyText, summary, legend, controls, redOnly, onRedOnly, groups, nothingText, pictureKey, selectedId, onSelect, details }: InfraPanelProps) => {
+export const InfraPanel = ({ infra, full: { isFull, toggle }, refresh, picker, filters, hasData, emptyText, summary, legend, controls, redOnly, onRedOnly, groups, nothingText, pictureKey, selectedId, onSelect, details }: InfraPanelProps) => {
   const view = useZoom([pictureKey, isFull, redOnly].join("|"), isFull);
-  const fullButton = <Button onClick={toggle} aria-pressed={isFull}><Button.Prefix>{isFull ? <MinimizeIcon /> : <MaximizeIcon />}</Button.Prefix>{isFull ? "Exit full screen" : "Full screen"}</Button>;
+  const errors = [...(infra.error ? [{ part: "Infra map", message: infra.error }] : []), ...(infra.data?.failed ?? [])];
+  const truncated = infra.data?.truncated ?? [];
   // Above the panel, or inside it in full screen, where the panel covers everything else.
   const messages = <>
-    {state.errors.length > 0 && <div className="query-message query-error" role="alert"><div className="query-error-list"><strong>{state.errors.length} of the infra map’s queries failed.{hasData ? " What is drawn may be incomplete, or from the last data that loaded." : ""}</strong>{state.errors.map((item) => <span key={item.label}><b>{item.label}:</b> {item.message}</span>)}</div></div>}
-    {state.truncated.length > 0 && <div className="query-message" role="status">{state.truncated.join(", ")} hit the result limit, so the map may be incomplete. Narrow the timeframe.</div>}
-    {state.isLoading && <div className="query-message" role="status">{loadingText}</div>}
+    {errors.length > 0 && <div className="query-message query-error" role="alert"><div className="query-error-list"><strong>{errors.length} part{errors.length === 1 ? "" : "s"} of the infra map could not be read.</strong>{errors.map((item) => <span key={item.part}><b>{item.part}:</b> {item.message}</span>)}</div></div>}
+    {truncated.length > 0 && <div className="query-message" role="status">Only part of the data was read ({truncated.map((item) => `${item.kind}: first ${item.count.toLocaleString()}`).join(", ")}), so the map may be incomplete. Narrow the timeframe.</div>}
   </>;
 
   return <>
@@ -144,11 +137,11 @@ export const InfraPanel = ({ full: { isFull, toggle }, refresh, picker, filters,
         <h2>Infra map</h2>
         {picker}
         {groups.length > 0 && <ZoomControl view={view} />}
-        {hasData && !state.isLoading && <FullScreenButton isFull={isFull} onToggle={toggle} />}
-        {isFull && <div className="flow-refresh"><RefreshControl {...refresh} isRefreshing={refresh.isRefreshing || state.isFetching} /></div>}
+        <FullScreenButton isFull={isFull} onToggle={toggle} />
+        {isFull && <div className="flow-refresh"><RefreshControl {...refresh} /></div>}
       </div>
       {isFull && messages}
-      {hasData && !state.isLoading ? <>
+      {hasData ? <>
         <div className="panel-heading"><div><p>{summary}</p></div>
           <div className="flow-panel-tools">
             <div className="flow-legend">{legend}</div>
@@ -165,10 +158,7 @@ export const InfraPanel = ({ full: { isFull, toggle }, refresh, picker, filters,
           </div>
           {details}
         </div>
-      </> : <>
-        <p className="map-state" role="status">{state.isLoading ? "Loading…" : emptyText}</p>
-        {isFull && <div className="flow-title">{fullButton}</div>}
-      </>}
+      </> : <p className="map-state" role="status">{infra.isLoading ? "Loading the infra map…" : infra.error ? "The infra map could not be read." : emptyText}</p>}
     </section>
   </>;
 };

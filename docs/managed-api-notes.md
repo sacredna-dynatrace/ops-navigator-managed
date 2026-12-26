@@ -147,3 +147,14 @@
 - **MCP와 대조:** 11:30~13:30 UTC에서 호스트 CPU·메모리·디스크·네트워크, 워크로드(`backend`, `www`) CPU·메모리, 앱 지표가 정확히 같다.
 - 태그 `easyTravel-k8s`로 거르면 서비스 13개가 남는다. MCP에서 같은 이름의 Management Zone으로 조회한 수와 같다.
 - 합성한 노드 1,025개도 오류 없이 그려지고, 보기 전환에 60~222ms가 걸렸다. API 조회 시간은 포함하지 않는다.
+
+## 15. Infra 맵의 데이터 (2026-12-25)
+- 최근 2시간: 서버 3대(그중 쿠버네티스 노드 2대), 파드가 있는 워크로드 31개, 쿠버네티스 밖의 프로세스 그룹 45개(시스템과 에이전트 22개를 숨기면 23개). 엔티티는 파드 44개, 컨테이너 96개, 프로세스 147개다.
+- **워크로드 합계로 제한 대비 사용률을 구하면 안 된다.** `kubernetes.workload.memory_working_set`을 `limits_memory`로 나누면 `node-local-dns`가 116%가 된다. 제한이 없는 컨테이너의 사용량까지 더해지기 때문이다. 컨테이너별로는 제한이 있는 컨테이너가 84%다.
+- `builtin:containers.memory.usagePercent`와 `cpu.usagePercent`는 제한이 없으면 호스트 전체 대비 값을 준다. `limitBytes`와 `cpu.limit`이 있을 때만 제한 대비 값으로 쓴다. 메모리는 working set이 아니라 RSS 기준이다.
+- 재시작으로 없어진 파드도 엔티티 목록에 남는다. `resourceDeletionTimestamp`와 `cloudApplicationInstancePhase`로 가려낸다.
+- 태그와 Management Zone(`easyTravel-k8s`)은 호스트, 노드, 서비스에 붙어 있고 워크로드에는 없다.
+- 조회 시간은 첫 요청 1.3초, 그 뒤 0.9초이고 응답은 61 KB다.
+- **MCP와 대조:** 12:00~14:00 UTC에서 호스트 3대의 CPU, 메모리, 디스크, `MSSQL` 프로세스의 CPU와 메모리, `node-local-dns` 컨테이너의 메모리 사용률이 정확히 같다.
+- 합성한 서버 400대, 워크로드 900개, 프로세스 그룹 2,500개도 오류 없이 그려졌다. 층을 바꾸는 데 0.2~0.4초가 걸렸다. API 조회 시간은 포함하지 않는다.
+- OneAgent가 없는 쿠버네티스 노드는 이 환경에 없어 단위 테스트로만 확인했다.

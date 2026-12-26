@@ -1,14 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { ACTIVE, STATUS } from "../theme/colors";
 import { useFlowViewport, type FlowZoom } from "../hooks/useFlowViewport";
-import { nameInside, nameLines, zoomedText } from "./blockText";
+import { nameInside, nameLines, zoomedText } from "../lib/blockText";
 
 /**
  * The infra map's canvas: every server, or every workload, as a block inside a box for what it
  * belongs to.
- *
- * Not by call depth like the service flow: on tenant A (2026-12-14) 50 hosts call each other in one
- * cycle, so they have no depth, and two shared hosts are each called by 184 of the 221.
  */
 export type InfraBlock = {
   id: string;
@@ -54,7 +51,7 @@ const BARE_FROM = 500;
 /** Drawn when no size fits: short names that scroll say more than two letters of each that do not. */
 const SCROLLING_SIZE: Size = { width: 92, height: 38 };
 const ROW_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 26, 34, 44];
-/** Taller than the overview's: below this the 212 servers of tenant A only fit with their names cut to a few letters. */
+/** Taller than the overview's: below this some 200 servers only fit with their names cut to a few letters. */
 const TARGET_HEIGHT = 720;
 const MIN_FILL_HEIGHT = 240;
 
@@ -96,7 +93,7 @@ const pack = (groups: InfraGroup[], width: number, size: Size, rows: number) => 
 /** The largest blocks that fit the height, in the flattest arrangement. */
 const fitBoxes = (groups: InfraGroup[], width: number, targetHeight: number) => {
   const largest = Math.max(...groups.map((group) => group.blocks.length));
-  const choices = ROW_CHOICES.filter((_, index) => index === 0 || ROW_CHOICES[index - 1] < largest);
+  const choices = ROW_CHOICES.filter((_, index) => index === 0 || ROW_CHOICES[index - 1]! < largest);
   const flattest = (size: Size) => choices.map((rows) => pack(groups, width, size, rows)).reduce((best, next) => (next.height < best.height ? next : best));
   const blocks = groups.reduce((sum, group) => sum + group.blocks.length, 0);
   for (const size of blocks >= BARE_FROM ? [...SIZES, ...BARE_SIZES] : SIZES) {

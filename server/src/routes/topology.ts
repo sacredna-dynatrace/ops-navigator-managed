@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { readServiceFlow, type FlowSource } from "../domain/serviceFlow.js";
 import { readTrafficMap } from "../domain/trafficMap.js";
+import { readInfraMap } from "../domain/infraMap.js";
 
 /** Fixed times only: every part of one answer has to cover the same window. */
 const Time = z.iso.datetime({ offset: true });
@@ -18,4 +19,5 @@ export const topologyRoutes = (app: FastifyInstance, source: FlowSource | null) 
     });
   windowed("/api/topology/flow", readServiceFlow);
   windowed("/api/topology/traffic", readTrafficMap);
+  windowed("/api/topology/infra", readInfraMap);
 };

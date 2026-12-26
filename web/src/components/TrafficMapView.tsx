@@ -12,6 +12,7 @@ import { useFullScreen } from "../hooks/useFullScreen";
 import { CapControl, readCap } from "./CapControl";
 import { PerColumnControl, readPerColumn } from "./PerColumnControl";
 import { RefreshControl, type RefreshControlProps } from "./RefreshControl";
+import type { InfraLayer } from "./InfraMapView";
 import type { FlowStartParam } from "./ServiceFlowView";
 import { SortControl } from "./SortControl";
 import { TagControl } from "./TagControl";
@@ -65,7 +66,9 @@ const figures = ({ service, app, workload, host }: TrafficNode): Row[] => {
   return [];
 };
 
-const Details = ({ node, nodes, edges, onSelect, onOpenFlow }: { node: TrafficNode; nodes: ReadonlyMap<string, TrafficNode>; edges: TrafficEdge[]; onSelect: (id: string | null) => void; onOpenFlow: (start: FlowStartParam) => void }) => {
+const layerOf = (node: TrafficNode): InfraLayer => (node.kind === "infrastructure" ? "servers" : node.processGroup ? "processes" : "kubernetes");
+
+const Details = ({ node, nodes, edges, onSelect, onOpenFlow, onOpenInfra }: { node: TrafficNode; nodes: ReadonlyMap<string, TrafficNode>; edges: TrafficEdge[]; onSelect: (id: string | null) => void; onOpenFlow: (start: FlowStartParam) => void; onOpenInfra: (layer: InfraLayer, id: string) => void }) => {
   const rows = figures(node);
   const links = edges.filter((edge) => edge.source === node.id || edge.target === node.id);
   return <aside className="details-panel flow-details" aria-label={`${node.name} details`}>
@@ -79,6 +82,7 @@ const Details = ({ node, nodes, edges, onSelect, onOpenFlow }: { node: TrafficNo
       {node.monitoringMode === "INFRASTRUCTURE" && links.length === 0 && <p className="virtual-note">Infrastructure-only monitoring: OneAgent creates no services on this host, so no traffic path reaches it.</p>}
       {node.link && <a className="entity-link" href={node.link} target="_blank" rel="noopener noreferrer">Open {node.name} in Dynatrace<ExternalLinkIcon /></a>}
       {!node.virtual && (node.kind === "service" || node.kind === "rum") && <div className="flow-restart"><Button size="condensed" onClick={() => onOpenFlow(node.kind === "rum" ? { app: node.id } : { service: node.id })}>Show the service flow from here</Button></div>}
+      {(node.kind === "paas" || node.kind === "infrastructure") && <div className="flow-restart"><Button size="condensed" onClick={() => onOpenInfra(layerOf(node), node.id)}>Show in the infra map</Button></div>}
       {rows.length > 0 && <><hr /><div className="health-grid">{rows.map((row) => <div key={row.label}><span>{row.label}</span><b className={row.critical ? "is-critical" : undefined}>{row.value}</b></div>)}</div></>}
       <hr /><span>Connections ({links.length})</span>
       {links.map((edge) => {
@@ -95,7 +99,7 @@ const withProblems = (nodes: TrafficNode[]) => {
 };
 
 /** From users to machines: which services carry the traffic, what they run on, and where the problems are. */
-export const TrafficMapView = ({ traffic, refresh, onOpenFlow }: { traffic: ApiState<TrafficMapResponse>; refresh: RefreshControlProps; onOpenFlow: (start: FlowStartParam) => void }) => {
+export const TrafficMapView = ({ traffic, refresh, onOpenFlow, onOpenInfra }: { traffic: ApiState<TrafficMapResponse>; refresh: RefreshControlProps; onOpenFlow: (start: FlowStartParam) => void; onOpenInfra: (layer: InfraLayer, id: string) => void }) => {
   const { data } = traffic;
   const nodes = data?.nodes ?? NO_NODES;
   const edges = data?.edges ?? NO_EDGES;
@@ -188,7 +192,7 @@ export const TrafficMapView = ({ traffic, refresh, onOpenFlow }: { traffic: ApiS
                 // The headings count whole columns; a path shows its own.
                 : <TrafficOverview nodes={nodes} layout={drawn} columnCounts={pathFocus ? new Map() : columnCounts} selectedId={selected?.id ?? null} onSelect={select} view={view} />}
             </div>
-            {selected && <Details node={selected} nodes={byId} edges={edges} onSelect={setSelectedId} onOpenFlow={onOpenFlow} />}
+            {selected && <Details node={selected} nodes={byId} edges={edges} onSelect={setSelectedId} onOpenFlow={onOpenFlow} onOpenInfra={onOpenInfra} />}
           </div>
         </>}
     </section>

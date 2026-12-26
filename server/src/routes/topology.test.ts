@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
-import type { ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
+import type { InfraMapResponse, ServiceFlowResponse, TrafficMapResponse } from "@opsnav/shared/api-types";
 import { DtClient } from "../dt/client.js";
 import { linksTo } from "../dt/links.js";
 import { topologyRoutes } from "./topology.js";
@@ -125,5 +125,48 @@ describe("/api/topology/traffic", () => {
     const map = (await app.inject(URL_TRAFFIC)).json<TrafficMapResponse>();
     expect(map.failed).toMatchObject([{ part: "Hosts" }]);
     expect(map.edges.map(({ source, target }) => [source, target])).toEqual([[APP, WWW], [WWW, WORKLOAD]]);
+  });
+});
+
+describe("/api/topology/infra", () => {
+  const URL_INFRA = "/api/topology/infra?from=2026-12-25T11:00:00.000Z&to=2026-12-25T13:00:00.000Z";
+  const HOST = "HOST-585709C893155052", NODE = "KUBERNETES_NODE-AA6C98CC181C3304", CLUSTER = "KUBERNETES_CLUSTER-1", WORKLOAD = "CLOUD_APPLICATION-AEFB0CA91E48CD53", POD = "CLOUD_APPLICATION_INSTANCE-1", BOX = "CONTAINER_GROUP_INSTANCE-1", GROUP = "PROCESS_GROUP-02B9992C264DE845", PROCESS = "PROCESS_GROUP_INSTANCE-1";
+  const ref = (id: string) => [{ id, type: "" }];
+  const ENTITIES: Record<string, object[]> = {
+    HOST: [{ entityId: HOST, displayName: "gke-node.internal", properties: { hostGroupName: "gke", osType: "LINUX", logicalCpuCores: 4, physicalMemory: 16773099520, monitoringMode: "FULL_STACK" }, tags: [{ stringRepresentation: "easyTravel-k8s" }] }],
+    KUBERNETES_NODE: [{ entityId: NODE, displayName: "gke-node", fromRelationships: { isNodeOfHost: ref(HOST) }, toRelationships: { isClusterOfNode: ref(CLUSTER) } }],
+    KUBERNETES_CLUSTER: [{ entityId: CLUSTER, displayName: "easytravel-gke" }],
+    CLOUD_APPLICATION: [{ entityId: WORKLOAD, displayName: "www", properties: { namespaceName: "easytravel", cloudApplicationDeploymentTypes: ["KUBERNETES_DEPLOYMENT"] }, toRelationships: { isClusterOfCa: ref(CLUSTER) } }],
+    CLOUD_APPLICATION_INSTANCE: [{ entityId: POD, displayName: "www-1", properties: { cloudApplicationInstancePhase: "RUNNING" }, fromRelationships: { isInstanceOf: ref(WORKLOAD), runsOn: ref(NODE) } }],
+    CONTAINER_GROUP_INSTANCE: [{ entityId: BOX, displayName: "www-1 nginx", properties: { containerNames: ["nginx"] }, fromRelationships: { isCgiOfCa: ref(WORKLOAD) } }, { entityId: "CONTAINER_GROUP_INSTANCE-2", displayName: "docker on a plain host" }],
+    PROCESS_GROUP: [{ entityId: GROUP, displayName: "kubelet", properties: { softwareTechnologies: [{ type: "GO" }] } }],
+    PROCESS_GROUP_INSTANCE: [{ entityId: PROCESS, lastSeenTms: Date.parse("2026-12-25T12:59:00Z"), fromRelationships: { isProcessOf: ref(HOST), isInstanceOf: ref(GROUP) } }],
+  };
+  const respond = (url: URL): Response | undefined => {
+    const metric = url.searchParams.get("metricSelector");
+    if (metric?.startsWith("builtin:service.")) return undefined;
+    const idOf = (id: string) => (id.includes("containers.") ? BOX : id.includes("host.") ? HOST : id.includes("tech.") ? PROCESS : id.includes(".node.") ? NODE : WORKLOAD);
+    if (metric) return Response.json({ result: metric.split(/,(?=builtin:)/).map((id) => series(id, { [idOf(id)]: id.includes("pods") ? 1 : 42 })) });
+    const type = /^type\((\w+)\)$/.exec(url.searchParams.get("entitySelector") ?? "")?.[1] ?? "";
+    return ENTITIES[type] ? Response.json({ entities: ENTITIES[type] }) : undefined;
+  };
+
+  it("joins servers, workloads and processes", async () => {
+    const { app, urls } = setup(respond);
+    const map = (await app.inject(URL_INFRA)).json<InfraMapResponse>();
+    expect(map).toMatchObject({ failed: [], truncated: [], emptyWorkloads: 0 });
+    expect(map.servers).toMatchObject([{ id: HOST, name: "gke-node", isNode: true, cluster: "easytravel-gke", hostGroup: "gke", cores: 4, cpu: 42, disk: 42, tags: ["easyTravel-k8s"] }]);
+    expect(map.workloads).toMatchObject([{ id: WORKLOAD, kind: "KUBERNETES_DEPLOYMENT", memory: 42, desired: 1, missing: 0, servers: [{ id: HOST, pods: 1 }], containers: [{ name: "nginx", memoryLimit: 42 }] }]);
+    expect(map.processGroups).toMatchObject([{ id: GROUP, technologies: ["GO"], places: [{ server: HOST, cpu: 42, processes: [{ id: PROCESS }] }] }]);
+    // Only the pod counts look at the last minutes; the rest covers the window asked for.
+    expect(new Set(urls.map((url) => url.searchParams.get("from")))).toEqual(new Set(["2026-12-25T11:00:00.000Z", "2026-12-25T12:50:00.000Z"]));
+  });
+
+  it("names a part that cannot be read, and fails only without the hosts", async () => {
+    const without = (type: string) => setup((url) => (url.searchParams.get("entitySelector") === `type(${type})` ? Response.json({ error: { message: "nope" } }, { status: 400 }) : respond(url)));
+    const map = (await without("CLOUD_APPLICATION_INSTANCE").app.inject(URL_INFRA)).json<InfraMapResponse>();
+    expect(map.failed).toMatchObject([{ part: "Pods" }]);
+    expect(map.workloads).toMatchObject([{ id: WORKLOAD, servers: [] }]);
+    expect((await without("HOST").app.inject(URL_INFRA)).statusCode).not.toBe(200);
   });
 });
