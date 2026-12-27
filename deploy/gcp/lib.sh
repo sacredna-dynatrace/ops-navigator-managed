@@ -29,6 +29,20 @@ VM_ACCOUNT="opsnav-vm@$PROJECT_ID.iam.gserviceaccount.com"
 SECRETS=(opsnav-anthropic-key opsnav-dt-api-token opsnav-dt-mcp-token)
 APIS=(compute.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com iap.googleapis.com iam.googleapis.com)
 
+policy_of() {
+  case "$1" in
+    secret) gcloud secrets get-iam-policy "$2" --format=json ;;
+    repository) gcloud artifacts repositories get-iam-policy "$2" --location="$REGION" --format=json ;;
+    app) gcloud iap web get-iam-policy --resource-type=backend-services --service="$2" --format=json ;;
+  esac
+}
+# has_grant secret|repository|app <name> <member>: 0 granted, 1 not granted, 2 cannot be read.
+has_grant() {
+  local policy
+  policy="$(policy_of "$1" "$2" 2>/dev/null)" || return 2
+  grep -qF "\"$3\"" <<<"$policy"
+}
+
 # ensure <what> <describe command> -- <create command>: creates it only if it is not there.
 ensure() {
   local what="$1"; shift

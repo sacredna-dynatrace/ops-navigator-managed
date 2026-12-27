@@ -20,6 +20,14 @@ else
   docker logout "https://$REGION-docker.pkg.dev"
 fi
 
+say "Access of the VM"
+refused=0
+for resource in "${SECRETS[@]/#/secret:}" repository:opsnav; do
+  state=0; has_grant "${resource%%:*}" "${resource#*:}" "serviceAccount:$VM_ACCOUNT" || state=$?
+  case $state in 0) echo "granted      ${resource#*:}" ;; 1) echo "NOT GRANTED  ${resource#*:}"; refused=1 ;; *) echo "not readable ${resource#*:} (going on)" ;; esac
+done
+[ "$refused" = 0 ] || die "An administrator still has to run the commands in deploy/gcp/.generated/for-admin.sh (2-setup.sh writes them)."
+
 say "Configuration"
 number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 backend="$(gcloud compute backend-services describe opsnav-backend --global --format='value(id)')"
