@@ -64,6 +64,13 @@ describe("AiPanel", () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
+  it("loads no image that an answer quotes from a log", async () => {
+    stub(saved(false, "시도: ![x](https://evil.example/a.png) <img src=\"https://evil.example/b.png\">"), {});
+    show();
+    const answer = await screen.findByText(/시도/);
+    expect(answer.closest("section")?.querySelector("img")).toBeNull();
+  });
+
   it("says why an analysis was refused", async () => {
     stub(null, { "POST /api/ai/problem/1_1V2": () => Response.json({ error: "daily_limit", message: "오늘 한도를 모두 썼습니다." }, { status: 429 }) });
     show();

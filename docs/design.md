@@ -27,7 +27,7 @@ Dynatrace **Managed** 환경에서 ops-navigator의 핵심 분석 기능을 쓸 
 | **Step 0** | 저장소 골격, BFF, Managed API 연결, MCP 연결, Strato 단독 렌더링 검증 | ✔ |
 | **Step 1** | Blast radius 전체와 Claude 문제 분석(MCP 도구 사용) | ✔ |
 | **Step 2** | Topology와 노드 분석 | ✔ (§15) |
-| **Step 3** | Security: 로그 신호와 처리 상태, S/W 수명주기, 신호 분석 | 진행 중 (§16) |
+| **Step 3** | Security: 로그 신호와 처리 상태, S/W 수명주기, 신호 분석 | ✔ (§16) |
 
 ---
 
@@ -168,6 +168,7 @@ type BlastGraph = {
 |---|---|---|
 | POST | `/api/ai/problem/:problemId` | 문제 분석 시작. 본문 `{language, timeZone}`. 응답은 `text/event-stream` |
 | GET, POST | `/api/ai/node/:entityId` | 노드의 마지막 분석, 노드 분석 시작 (§15.2) |
+| GET, POST | `/api/ai/security` | 보안 신호의 마지막 분석(`?key=`), 신호 분석 시작 (§16.6) |
 | POST | `/api/ai/conversations/:id/messages` | 이어 묻기. 본문 `{text}`. 응답은 SSE |
 | GET | `/api/ai/problem/:problemId` | 최근 24시간 안의 마지막 분석. 없으면 `conversation: null` |
 | GET | `/api/ai/conversations/:id` | 대화 기록. 진행 중(`running`)이면 화면이 3초마다 다시 읽는다 |
@@ -319,11 +320,11 @@ MCP 서버는 의존성 `@dynatrace-oss/dynatrace-managed-mcp-server@2.0.0`으�
 
 | 도구 | 문제 분석 (Step 1) | 노드 분석 (Step 2) | Security (Step 3) |
 |---|:-:|:-:|:-:|
-| `get_problem_details`, `list_problems` | ✔ | ✔ | |
+| `get_problem_details`, `list_problems` | ✔ | ✔ | ✔ |
 | `get_entity_details`, `get_entity_relationships`, `discover_entities` | ✔ | ✔ | ✔ |
-| `query_metrics_data`, `get_metric_details` | ✔ | ✔ | |
-| `list_available_metrics` | ✔ (이름 확인용) | ✔ | |
-| `list_events`, `get_event_details` | ✔ | ✔ | |
+| `query_metrics_data`, `get_metric_details` | ✔ | ✔ | ✔ |
+| `list_available_metrics` | ✔ (이름 확인용) | ✔ | ✔ |
+| `list_events`, `get_event_details` | ✔ | ✔ | ✔ |
 | `query_logs` | ✔ | ✔ | ✔ |
 | `list_security_problems`, `get_security_problem_details` | | | ✔ |
 | `list_slos`, `get_slo_details` | (선택) | | |
@@ -385,7 +386,7 @@ for (let turn = 0; turn < LIMITS.maxTurns; turn++) {
 | `query_logs` | 숫자와 ID만 다른 메시지는 묶어서 횟수로 표시한다. 최대 50묶음, 한 줄 500자. |
 | `list_events` | MCP 서버가 `[object Object]`로만 돌려주는 속성을 지운다. 속성은 `get_event_details`로 본다. |
 | JSON으로 오는 상세 | 아이콘 같은 불필요한 항목을 지우고 epoch 시각을 UTC로 바꾼다. |
-| 공통 | 도구 응답 끝의 "Next Steps" 안내를 지운다. 결과가 40KB를 넘으면 잘라내고 `"[truncated: N bytes omitted]"`를 붙인다. IPv4, 이메일, URL 쿼리 문자열은 마스킹한다(`shared/mask.ts`). |
+| 공통 | 도구 응답 끝의 "Next Steps" 안내를 지운다. 결과가 40KB를 넘으면 잘라내고 `"[truncated: N bytes omitted]"`를 붙인다. IPv4, 이메일, URL 쿼리 문자열과 토큰·비밀번호는 마스킹한다(`shared/mask.ts`). 보안 신호 분석에서는 그 신호의 출발지 IP만 남긴다(§16.6). |
 
 ### 6.6 Managed 플레이북 (`ai/prompts/playbook.ts`) — v1 구현됨, 아래는 초안
 원본 `problemAnalysis.ts`의 지시문은 DQL 문법과 Grail 필드를 다루므로 쓰지 않는다. 다음 골격으로 새로 쓴다. 실제 문장은 Step 1에서 실측 결과를 보며 다듬는다.
@@ -491,6 +492,7 @@ CREATE TABLE ai_usage (
    - 로컬 개발에서는 `auth.mode: none`으로 끄고 사용자를 `dev`로 둔다.
    - `BIND_HOST` 기본값은 `127.0.0.1`이다. VM에서는 내부 IP에만 바인딩하고, 방화벽으로 LB 헬스체크와 IAP 대역(`35.191.0.0/16`, `130.211.0.0/22`)만 허용한다.
 3. **데이터 반출:** Claude로 나가는 데이터는 문제 정보, 엔티티 이름, 축약한 지표와 로그다. 마스킹을 적용하고, 설정 `ai.enabled: false`로 AI 전체를 끌 수 있게 한다.
+   - 보안 신호 분석은 그 신호의 출발지 IP, 시도한 계정 이름, 요청 경로, 원본 로그 줄도 보낸다. 이것이 없으면 판단할 수 없다. 다른 IP와 토큰·비밀번호는 가린다. 비밀값은 알려진 형식(`password=`, `Authorization`, AWS·GitHub 키 등)만 찾으므로 모두 가린다는 보장은 없다.
    - endoflife.date에는 제품 이름만 보낸다(§16.5). `security.fetchLifecycle: false`로 끌 수 있다.
 4. **최소 권한:** 두 토큰 모두 읽기 스코프만 준다(§5.4).
 5. **도구 안전:** MCP 도구는 모두 읽기 전용이다 ✅. 입력 검증과 시간 범위 상한, 호출 수 상한을 둔다.
@@ -716,7 +718,7 @@ P-261236 평가에서 드러난 약점과 고친 방법이다. 결과는 managed
 
 ## 16. Step 3 상세 설계: Security (2026-12-26)
 
-PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호별 Claude 분석이다. 16.1~16.4는 PR H, 16.5는 PR I를 다룬다.
+PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호별 Claude 분석이다. 16.1~16.4는 PR H, 16.5는 PR I, 16.6은 PR J를 다룬다.
 
 ### 16.1 범위
 | 원본 신호 | 이 앱 |
@@ -765,3 +767,19 @@ PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호
 - **처리 상태:** 지원 종료 전에 조치 완료·정상으로 둔 항목은 종료일이 지나면 "다시 발생"이 된다. 종료 뒤에 그렇게 두면 그 버전이 계속 실행되어도 닫힌 채로 있다(원본과 같다).
 - 원본에 없던 Container-Optimized OS를 표에 넣었다(GKE 노드).
 - 한계: 배포판이 보안 패치를 넣어 주는 패키지(예: RHEL의 nginx)는 원래 프로젝트의 날짜로 판단한다. 근거 문구에 그렇게 적는다.
+
+### 16.6 신호별 Claude 분석 (`ai/prompts/security.ts`, `domain/securityEvidence.ts`)
+상세 패널의 "Claude로 분석"으로 시작한다. 실행 루프, 한도, 패널, 이어 묻기는 문제 분석·노드 분석과 같다.
+
+- **API:** `GET /api/ai/security?key=`는 최근 24시간 안의 마지막 분석, `POST /api/ai/security`는 본문 `{key, from, to, language, timeZone}`으로 분석을 시작한다. 브라우저는 키만 보내고, BFF가 같은 규칙으로 신호를 다시 찾는다. 그사이 사라졌으면 404다.
+- **BFF가 먼저 읽어 첫 메시지에 넣는 것** (Claude의 조회 횟수와 비용을 줄인다):
+
+| 신호 | 내용 |
+|---|---|
+| 웹 공격, 접근 거부 | 가장 잦은 출발지 8개가 모든 로그에 남긴 요청. 2xx 응답 중 크기가 다른 것을 따로 적는다 |
+| SSH | 위 내용에 더해 그 서버의 로그온 로그: 시간별 실패, 실패한 IP의 로그온 성공, 다른 IP의 성공, 마지막 실패 뒤 지난 시간과 평소 최대 간격 |
+| S/W 수명주기 | 그 버전으로 실행되는 프로세스(OS는 호스트)의 서비스, 24시간 요청 수, 호출하는 서비스와 웹 애플리케이션, 포트, 올릴 버전 |
+
+- **답:** 판정, 근거, 영향 범위, 권장 조치, 확인하지 못한 것. 처리 상태는 제안만 한다. 저장은 사람이 한다.
+- **공격자가 쓴 글:** 경로, User-Agent, 계정 이름에는 Claude에게 하는 지시가 들어 있을 수 있다. 로그 줄은 표시로 감싸고, 지침은 이를 따르지도 무해하다는 근거로 쓰지도 말라고 한다. 답에 든 이미지는 불러오지 않는다. 이미지 주소로 데이터가 새는 것을 막기 위해서다.
+- **외부 노출:** 엔티티의 `hasPublicTraffic`은 컨테이너나 프록시 뒤에서는 `false`라 근거가 되지 않는다. 호출 경로 끝에 웹 애플리케이션이 있는지로 본다(한 단계 건너까지).

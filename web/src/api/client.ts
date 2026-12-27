@@ -70,11 +70,14 @@ export const api = {
   aiUsage: () => getJson<AiUsageSummary>("/api/ai/usage"),
   latestAnalysis: (problemId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/problem/${encodeURIComponent(problemId)}`),
   latestNodeAnalysis: (entityId: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/node/${encodeURIComponent(entityId)}`),
+  latestSignalAnalysis: (key: string) => getJson<{ conversation: AiConversation | null }>(`/api/ai/security?${new URLSearchParams({ key })}`),
   conversation: (id: string) => getJson<AiConversation>(`/api/ai/conversations/${id}`),
   analyze: (problemId: string, options: { language: AnswerLanguage; timeZone: string }, onEvent: (event: AiEvent) => void) =>
     run(`/api/ai/problem/${encodeURIComponent(problemId)}`, options, onEvent),
   analyzeNode: (entityId: string, options: { language: AnswerLanguage; timeZone: string; from: string; to: string; flag: string | null }, onEvent: (event: AiEvent) => void) =>
     run(`/api/ai/node/${encodeURIComponent(entityId)}`, options, onEvent),
+  analyzeSignal: (key: string, options: { language: AnswerLanguage; timeZone: string; from: string; to: string }, onEvent: (event: AiEvent) => void) =>
+    run("/api/ai/security", { key, ...options }, onEvent),
   ask: (id: string, text: string, onEvent: (event: AiEvent) => void) => run(`/api/ai/conversations/${id}/messages`, { text }, onEvent),
   cancel: async (id: string) => { await post(`/api/ai/conversations/${id}/cancel`, {}, "application/json"); },
 };

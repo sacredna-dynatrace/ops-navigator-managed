@@ -4,7 +4,7 @@ import { listEntities } from "./infrastructure.js";
 
 type Window = { from: string; to: string };
 export type Technology = { type: string; edition: string; version: string };
-export type RuntimeProcess = { name: string; /** Entity id. */ host: string; exe: string; container: boolean; technologies: Technology[] };
+export type RuntimeProcess = { id: string; name: string; /** Entity id. */ host: string; exe: string; container: boolean; technologies: Technology[] };
 /** `group` is "" without a host group. */
 export type OsHost = { id: string; name: string; group: string; osVersion: string };
 
@@ -20,7 +20,7 @@ export const readRuntimeProcesses = (dt: DtClient, window: Window) =>
     const host = item.fromRelationships?.isProcessOf?.[0]?.id;
     const metadata = item.properties?.metadata ?? [];
     return host ? [{
-      name: item.displayName || item.entityId, host,
+      id: item.entityId, name: item.displayName || item.entityId, host,
       exe: metadata.find(({ key }) => key === "EXE_PATH")?.value ?? "", container: metadata.some(({ key }) => key === "CONTAINER_IMAGE_NAME"),
       technologies: (item.properties?.softwareTechnologies ?? []).map(({ type, edition, version }) => ({ type: type ?? "", edition: edition ?? "", version: version ?? "" })),
     }] : [];

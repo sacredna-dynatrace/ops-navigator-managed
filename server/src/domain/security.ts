@@ -6,7 +6,7 @@ import { LOG_CAP, readLogs, type LogRead, type LogRecord } from "../dt/logs.js";
 import { logonFindings, logonHits, sortFindings, webFindings, webHits } from "./securitySignals.js";
 import { settle, type Settled } from "./settle.js";
 
-const anyOf = (words: string[]) => `(${words.map((word) => JSON.stringify(word)).join(" OR ")})`;
+export const anyOf = (words: string[]) => `(${words.map((word) => JSON.stringify(word)).join(" OR ")})`;
 
 /** Words of the strings securitySignals.ts looks for, in batches the API accepts. */
 const ATTACK_WORDS = [
@@ -16,7 +16,7 @@ const ATTACK_WORDS = [
   ["dirbuster", "gobuster", "fuzz faster", "acunetix", "nessus", "openvas", "union select", "information_schema"],
   ["jndi", "script", "passwd", "cmd.exe", "bin/sh", "sleep", "3cscript", "2e2e"],
 ];
-const SSH_LOGS = '(journald.unit="ssh*" OR log.source="/var/log/secure" OR log.source="/var/log/auth.log")';
+export const SSH_LOGS = '(journald.unit="ssh*" OR log.source="/var/log/secure" OR log.source="/var/log/auth.log")';
 
 const PARTS: { part: string; queries: string[] }[] = [
   { part: "웹 공격", queries: ATTACK_WORDS.map((words) => `"HTTP" AND ${anyOf(words)}`) },

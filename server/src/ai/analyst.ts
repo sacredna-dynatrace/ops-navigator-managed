@@ -1,5 +1,5 @@
 /**
- * Conversations about a problem or a node of the topology: starting an analysis, follow-up questions, reading back, cancelling.
+ * Conversations about a problem, a node of the topology or an entry of the Security page: starting an analysis, follow-up questions, reading back, cancelling.
  *
  * A run belongs to the conversation, not to the browser that asked: closing the panel does not waste
  * what was already paid for, and whoever opens the subject next sees the same analysis.
@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { applyAiEvent, newExchange } from "@opsnav/shared/aiExchange";
+import { addressesIn } from "@opsnav/shared/mask";
 import type { AiConversation, AiEvent, AiExchange, AiUsageSummary, AnswerLanguage, BlastGraph, ProblemDetail } from "@opsnav/shared/api-types";
 import type { AppConfig } from "../config.js";
 import type { Conversation, Messages, Store } from "../store/db.js";
@@ -15,18 +16,20 @@ import { effortMessage, runLoop, type Effort } from "./loop.js";
 import type { McpStatus } from "./mcp.js";
 import type { NodeEvidence } from "../domain/nodeEvidence.js";
 import { nodePrompt, type NodeRequest } from "./prompts/node.js";
-import { NODE_PLAYBOOK, PLAYBOOK } from "./prompts/playbook.js";
+import type { SignalEvidence } from "../domain/securityEvidence.js";
+import { NODE_PLAYBOOK, PLAYBOOK, SECURITY_PLAYBOOK } from "./prompts/playbook.js";
 import { firstWindow, problemPrompt } from "./prompts/problem.js";
+import { securityPrompt } from "./prompts/security.js";
 import { createToolbox, summarize, type McpTools } from "./tools/toolbox.js";
 
 const DAY = 86_400_000;
-type Kind = "problem" | "node";
-const SYSTEM: Record<Kind, string> = { problem: PLAYBOOK, node: NODE_PLAYBOOK };
+type Kind = "problem" | "node" | "security";
+const SYSTEM: Record<Kind, string> = { problem: PLAYBOOK, node: NODE_PLAYBOOK, security: SECURITY_PLAYBOOK };
 /** A problem with several affected entities and no root cause: the first of them are measured beforehand. */
 const MEASURED_ENTITIES = 2;
 
 /** Where an analysis gets its subject: the problem and its rings, as on the screen, and what is measured about an entity. */
-export type AnalysisSource = { detail(problemId: string): Promise<ProblemDetail>; graph(problemId: string): Promise<BlastGraph>; evidence(entityId: string, window: { from: string; to: string }): Promise<NodeEvidence> };
+export type AnalysisSource = { detail(problemId: string): Promise<ProblemDetail>; graph(problemId: string): Promise<BlastGraph>; evidence(entityId: string, window: { from: string; to: string }): Promise<NodeEvidence>; /** Null when the entry is not there any more. */ signal(key: string, window: { from: string; to: string }): Promise<SignalEvidence | null> };
 
 export type AnalystDeps = {
   client: Pick<Anthropic, "beta">;
@@ -73,6 +76,16 @@ export class Analyst {
   analyzeNode(entityId: string, request: NodeRequest, user: string): Promise<Prepared> {
     const window = { from: new Date(request.from).toISOString(), to: new Date(request.to).toISOString() };
     return this.start("node", entityId, window, user, async () => nodePrompt(await this.deps.source.evidence(entityId, window), request, this.now()));
+  }
+
+  /** `key` is the entry's, as the triage has it. What it says is read again here: the browser only names it. */
+  analyzeSignal(key: string, request: { from: string; to: string; language: AnswerLanguage; timeZone: string }, user: string): Promise<Prepared> {
+    const window = { from: new Date(request.from).toISOString(), to: new Date(request.to).toISOString() };
+    return this.start("security", key, window, user, async () => {
+      const evidence = await this.deps.source.signal(key, window);
+      if (!evidence) throw new AiError("not_found", "이 신호가 지금은 없습니다. 화면을 새로 고쳐 주세요.", 404);
+      return securityPrompt(evidence, window, request, this.now(), this.deps.store.triageHistory(key, 1)[0]);
+    });
   }
 
   /** Figures of the entities the problem is about. The analysis can do without: Claude then queries them itself. */
@@ -144,7 +157,10 @@ export class Analyst {
   private prepare(conversation: Conversation, user: string, onEnd: () => void = () => {}): Prepared {
     const { deps } = this;
     const { id, messages } = conversation;
-    const kind: Kind = conversation.kind === "node" ? "node" : "problem";
+    const kind: Kind = conversation.kind === "node" || conversation.kind === "security" ? conversation.kind : "problem";
+    // A security analysis keeps the addresses its first message names, in later questions too.
+    const task = messages[0]?.content;
+    const keep = kind === "security" && typeof task === "string" ? addressesIn(task) : undefined;
     const controller = new AbortController();
     this.running.set(id, controller);
     const row = deps.store.startRun(id, user, deps.ai.model, this.at());
@@ -154,7 +170,7 @@ export class Analyst {
       try {
         const result = await runLoop({
           client: deps.client, model: deps.ai.model, effort: deps.ai.effort.analysis, system: SYSTEM[kind],
-          toolbox: createToolbox(kind, deps.mcp, deps.alias, kind === "problem" ? (problemId) => deps.source.graph(problemId) : null, this.now),
+          toolbox: createToolbox(kind, deps.mcp, deps.alias, kind === "problem" ? (problemId) => deps.source.graph(problemId) : null, this.now, keep),
           messages, limits: deps.ai.limits, budgetUsd: this.guard.budgetLeft(), signal: controller.signal, emit,
           onTurn: (total) => { deps.store.saveMessages(id, messages, this.at()); deps.store.updateRun(row, total); },
         });

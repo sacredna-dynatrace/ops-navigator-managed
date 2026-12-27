@@ -227,7 +227,7 @@ export const Security = () => {
         </div>
         <aside className="security-side">
           {active
-            ? <FindingDetails key={active.key} finding={active} triage={triage[active.key]} onSave={(next, note) => save(active, next, note)} />
+            ? <FindingDetails key={active.key} finding={active} window={(active.lifecycle ? lifecycle.data : signals.data)!} triage={triage[active.key]} onSave={(next, note) => save(active, next, note)} />
             : <section className="security-details security-details-empty"><p>{selected && !isReading ? "주소에 있는 신호가 지금은 없습니다. 로그 신호라면 기간을 넓혀 보세요." : "표에서 신호를 고르면 근거, 조치, 원본 로그와 처리 상태가 여기에 나옵니다."}</p></section>}
         </aside>
       </div>

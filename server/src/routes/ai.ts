@@ -22,6 +22,11 @@ const AnalyzeNode = z.object({
   flag: z.string().trim().min(1).max(120).regex(/^[^\r\n"]+$/).nullable().default(null),
 }).refine(({ from, to }) => Date.parse(from) < Date.parse(to), "from must be before to");
 const Problem = z.object({ problemId: ProblemId });
+const Signal = z.object({ key: z.string().min(1).max(1000) });
+const AnalyzeSignal = Signal.extend({
+  language: z.enum(["ko", "en"]).default("ko"), timeZone: timeZone.default("UTC"),
+  from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }),
+}).refine(({ from, to }) => Date.parse(from) < Date.parse(to), "from must be before to");
 const Conversation = z.object({ id: z.string().regex(/^c_[0-9a-f-]{36}$/) });
 const Question = Conversation.extend({ text: z.string().trim().min(1).max(4_000) });
 
@@ -35,7 +40,7 @@ export const aiRoutes = (app: FastifyInstance, analyst: Analyst | null, offReaso
       handler: async (request, reply) => {
         if (!analyst) return reply.code(503).send({ error: "ai_off", message: offReason() });
         const body = request.body && typeof request.body === "object" ? request.body : {};
-        const input = schema.safeParse({ ...body, ...(request.params as object) });
+        const input = schema.safeParse({ ...(request.query as object), ...body, ...(request.params as object) });
         if (!input.success) return reply.code(400).send({ error: "bad_request", message: z.prettifyError(input.error) });
         try {
           return await handle(analyst, input.data, request.user, reply);
@@ -52,6 +57,9 @@ export const aiRoutes = (app: FastifyInstance, analyst: Analyst | null, offReaso
   route("GET", "/api/ai/node/:entityId", Node, (source, { entityId }) => ({ conversation: source.latest("node", entityId) }));
   route("POST", "/api/ai/node/:entityId", AnalyzeNode, async (source, { entityId, ...request }, user, reply) => stream(reply, await source.analyzeNode(entityId, request, user)));
   route("POST", "/api/ai/problem/:problemId", Analyze, async (source, { problemId, ...options }, user, reply) => stream(reply, await source.analyze(problemId, options, user)));
+  // The key has characters and a length that a path does not take.
+  route("GET", "/api/ai/security", Signal, (source, { key }) => ({ conversation: source.latest("security", key) }));
+  route("POST", "/api/ai/security", AnalyzeSignal, async (source, { key, ...request }, user, reply) => stream(reply, await source.analyzeSignal(key, request, user)));
   route("GET", "/api/ai/conversations/:id", Conversation, (source, { id }) => source.conversation(id));
   route("POST", "/api/ai/conversations/:id/messages", Question, (source, { id, text }, user, reply) => stream(reply, source.followUp(id, text, user)));
   route("POST", "/api/ai/conversations/:id/cancel", Conversation, (source, { id }) => ({ cancelled: source.cancel(id) }));

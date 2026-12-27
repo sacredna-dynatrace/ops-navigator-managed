@@ -23,9 +23,17 @@ const LIFECYCLE: LifecycleResponse = {
   reference: { source: "endoflife.date", asOf: "2026-12-26", failed: [], error: null, refreshing: false, canRefresh: true },
 };
 
+const analyses: Record<string, string>[] = [];
 const open = (data: Partial<SecurityResponse> = {}, triage: Record<string, Triage> = {}, url = "/security", lifecycle: LifecycleResponse | Response = LIFECYCLE) => {
   const saved: { key: string; status: string; note: string }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/config") return Response.json({ aiEnabled: true, aiOffReason: null });
+    if (path === "/api/ai/usage") return Response.json({ today: { runs: 0, maxRuns: 20, costUsd: 0 }, month: { costUsd: 0, maxUsd: 50 } });
+    if (path.startsWith("/api/ai/security?")) return Response.json({ conversation: null });
+    if (path === "/api/ai/security") {
+      analyses.push(JSON.parse(String(init?.body)) as Record<string, string>);
+      return new Response('event: text\ndata: {"type":"text","delta":"## 판정"}\n\nevent: done\ndata: {"type":"done","stopReason":"end_turn","usage":{"input":1,"cacheRead":0,"cacheWrite":0,"output":1},"costUsd":0.01,"toolCalls":0,"limited":false}\n\n');
+    }
     if (path === "/api/security/lifecycle/refresh") return Response.json({ ...LIFECYCLE.reference, error: "fetch failed" });
     if (path === "/api/security/lifecycle") return lifecycle instanceof Response ? lifecycle.clone() : Response.json(lifecycle);
     if (init?.method === "POST") {
@@ -77,6 +85,18 @@ describe("Security", () => {
     expect(details.textContent).toContain("8.0.18 · BrokerService.dll");
     fireEvent.click(screen.getByRole("button", { name: /S\/W 수명주기/ }));
     expect(await screen.findByText("지원 종료일", { selector: "[role=columnheader] *, th *" })).toBeTruthy();
+  });
+
+  it("asks Claude about the entry over the window it was read from", async () => {
+    open({ from: "2026-12-26T04:00:00.000Z", to: "2026-12-26T10:00:00.000Z" }, {}, "/security?finding=ssh");
+    const start = await screen.findByRole("button", { name: "Claude로 분석" });
+    await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(start);
+    const run = await screen.findByRole("button", { name: "분석 시작" });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(run);
+    expect(await screen.findByText("판정")).toBeTruthy();
+    expect(analyses).toMatchObject([{ key: "ssh", from: "2026-12-26T04:00:00.000Z", to: "2026-12-26T10:00:00.000Z", language: "ko" }]);
   });
 
   it("keeps the log signals when the software cannot be read, and says so", async () => {

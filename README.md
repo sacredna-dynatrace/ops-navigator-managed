@@ -4,13 +4,13 @@
 Managed에는 AppEngine, Grail/DQL, Workflows, Assist가 없습니다. 그래서 화면 데이터는 Managed Environment API v2로 가져오고,
 AI 분석은 **Claude(Anthropic API)**에 [Dynatrace Managed MCP 서버](https://github.com/dynatrace-oss/dynatrace-managed-mcp)를 도구로 붙여 처리합니다.
 
-> 상태: **Step 2 (Topology와 노드 분석)**까지 마쳤고 Step 3 (Security)을 만들고 있습니다. 단계별 범위와 설계는 [docs/design.md](docs/design.md)에 있습니다.
+> 상태: **Step 3 (Security)**까지 마쳤습니다. 단계별 범위와 설계는 [docs/design.md](docs/design.md)에 있습니다.
 
 | 페이지 | 원본 | 이 앱 | 단계 |
 | --- | --- | --- | --- |
 | Blast radius | ✔ | Problems API로 다시 구현, "Claude로 분석" | Step 1 |
 | Topology | ✔ | 엔티티 관계와 Metrics API로 다시 구현. 서비스 흐름, 트래픽 맵, Infra 맵, 고른 노드의 "Claude로 분석" | Step 2 |
-| Security | ✔ | 로그 API로 다시 구현. 웹 공격·접근 거부·SSH 로그온 실패 신호, S/W 수명주기(지원 종료일), 처리 상태. Claude 분석은 예정 | Step 3 (진행 중) |
+| Security | ✔ | 로그 API로 다시 구현. 웹 공격·접근 거부·SSH 로그온 실패 신호, S/W 수명주기(지원 종료일), 처리 상태, 신호별 Claude 분석 | Step 3 |
 | Automation, Starfield | ✔ | 제외 (워크플로, 트레이스 조회가 없음) | — |
 
 ## 구조
