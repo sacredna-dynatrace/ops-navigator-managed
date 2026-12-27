@@ -1,3 +1,5 @@
+import { installTheme } from "./theme/choice";
+
 /**
  * What Strato asks the Dynatrace platform for, answered from the browser. Without it Strato falls
  * back to UTC - chart axes and timeframe presets then disagree with the local times in the lists -
@@ -12,6 +14,7 @@ Object.assign(globalThis, {
       // The app ships no Strato translation files, so its own words stay English.
       getLanguage: () => "en",
       getRegionalFormat: () => browser.locale,
+      // "auto" makes Strato follow the media query that theme/choice.ts answers.
       getTheme: () => "auto",
     },
     appEnvironment: {
@@ -21,4 +24,4 @@ Object.assign(globalThis, {
   },
 });
 
-export {};
+installTheme();

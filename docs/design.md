@@ -473,7 +473,7 @@ CREATE TABLE ai_usage (
 | `assistPrompt.ts` | 언어·시간대 유틸과 `agentVerdict` 마스킹만 가져감 |
 | `hooks/useBlastRadiusData.ts` | 버림. BFF `/api/blast/*` 호출로 대체 |
 | `pages/BlastRadius.tsx` | 워크플로 관련 부분(AgentButton, BlockNotice, AutoAnalysisSheet)을 걷어내고 데이터 계층을 교체 |
-| `theme/colors.ts`, `dashboard.css`(관련 부분) | 그대로 |
+| `theme/colors.ts`, `dashboard.css`(관련 부분) | 그대로. SaaS에서는 플랫폼 설정이 정하던 라이트·다크를 여기서는 헤더의 테마 선택(System·Light·Dark)이 정하고 브라우저에 기억한다(`theme/choice.ts`) |
 
 ### 7.4 `/api/health` 판정
 | 항목 | 검사 |

@@ -1,6 +1,6 @@
 {
   "name": "ops-navigator-managed",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Ops Navigator for Dynatrace Managed: blast radius, topology and security with Claude and the Dynatrace Managed MCP server",
   "license": "Apache-2.0",
