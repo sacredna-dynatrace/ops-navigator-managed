@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # The variables are used by the scripts that source this file.
 # Shared by the scripts in this folder. Everything they create is called opsnav-*.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
