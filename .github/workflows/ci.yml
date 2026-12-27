@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - run: cd deploy/gcp && shellcheck -S warning *.sh
       - run: npm ci --no-fund --no-audit
       - run: npm run typecheck
       - run: npm run lint

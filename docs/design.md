@@ -604,16 +604,18 @@ ai:
 | 3 | AI 비용 한도 | 월 US$50, 1인 하루 20건 (§6.4 기본값 그대로) |
 | 4 | 저장소 | GitHub `sacredna-dynatrace/ops-navigator-managed` (**private**). 원본 이력을 가져오고 원본은 `upstream` remote(푸시 차단)로 연결 |
 
-## 14. GCP 배치 (Step 0 범위 밖, 절차만)
+## 14. GCP 배치
+실행 절차는 [deploy-gcp.md](deploy-gcp.md), 스크립트는 `deploy/gcp/`에 있다.
+
 ```
 사용자 ──HTTPS──> External HTTPS LB ──(IAP: Google 로그인)──> VM:8080 (내부 IP)
-                                                              ├─> Managed 클러스터 (같은 VPC, 내부 IP 권장)
-                                                              └─> Cloud NAT ──> api.anthropic.com
+                                                              └─> Cloud NAT(고정 IP) ──> Managed 클러스터, api.anthropic.com
 ```
-1. **VM:** e2-standard-2, Debian 12, Node 24 또는 Docker. 외부 IP 없음. Managed 클러스터와 같은 VPC/서브넷을 권장한다.
+0. **네트워크:** 전용 VPC를 만든다. 프로젝트를 여러 사람이 함께 쓰므로 기존 네트워크에 NAT나 방화벽 규칙을 더하지 않는다. 그래서 Managed는 공인 주소로 접속한다.
+1. **VM:** e2-standard-2, Debian 12, Docker. 외부 IP와 SSH 규칙이 없다. 시작할 때마다 `startup.sh`가 비밀을 읽고, 메타데이터에 적힌 이미지를 실행한다. SQLite는 별도 디스크에 둔다.
 2. **Secret Manager:** `ops-nav-anthropic-key`, `ops-nav-dt-api-token`, `ops-nav-dt-mcp-token`. VM 서비스 계정에 `roles/secretmanager.secretAccessor`를 준다.
 3. **Cloud NAT:** VM 서브넷에 붙인다. `api.anthropic.com`(와 endoflife.date)으로 나가는 경로가 된다. 나가는 방화벽을 좁힐 경우 이 둘만 허용한다.
-4. **LB + IAP:** 인스턴스 그룹을 백엔드로 둔 HTTPS LB(관리형 인증서)를 만들고 IAP를 켠다. 접근을 허용할 사용자와 그룹에 `IAP-secured Web App User`를 준다. 헬스체크는 `/api/health/live`.
+4. **LB + IAP:** 인스턴스 그룹을 백엔드로 둔 HTTPS LB(관리형 인증서)를 만들고 IAP를 켠다. 접근을 허용할 사용자와 그룹에 `IAP-secured Web App User`를 준다. 헬스체크는 `/api/health/live`. 분석이 몇 분 동안 스트리밍되므로 백엔드 시간 제한은 900초로 둔다.
 5. **방화벽:** `35.191.0.0/16`, `130.211.0.0/22` → tcp:8080만 허용한다.
 6. **설정:** `config/app.yaml`의 `auth.mode: iap`, `auth.iapAudience`를 설정한다.
 

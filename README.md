@@ -77,7 +77,7 @@ npm run smoke:claude -w server    # Claude + MCP 연결 스모크 테스트 (API
 
 ## 배포
 
-`Dockerfile` 하나로 화면, BFF, MCP 서버를 함께 담습니다. GCP VM, IAP, Secret Manager, Cloud NAT 배치 절차는 [docs/design.md §14](docs/design.md#14-gcp-배치-step-0-범위-밖-절차만)를 보세요.
+`Dockerfile` 하나로 화면, BFF, MCP 서버를 함께 담습니다. GCP에 올리는 절차와 스크립트는 [docs/deploy-gcp.md](docs/deploy-gcp.md)에 있습니다.
 
 ```bash
 docker build -t ops-navigator-managed .

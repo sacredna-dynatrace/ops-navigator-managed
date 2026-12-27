@@ -10,6 +10,10 @@ dist/
 config/*
 !config/*.example.yaml
 
+# Deployment settings and what the scripts make from them
+deploy/gcp/settings.env
+deploy/gcp/.generated/
+
 # Runtime data (SQLite, MCP logs)
 data/
 *.log

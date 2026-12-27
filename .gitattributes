@@ -1,0 +1,2 @@
+# Run on Linux: a CR at the end of a line would break them.
+*.sh text eol=lf
