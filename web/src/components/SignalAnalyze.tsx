@@ -20,7 +20,7 @@ export const SignalAnalyze = ({ finding, window }: SignalAnalyzeProps) => {
   const [asked, setAsked] = useState<SignalAnalyzeProps | null>(null);
   const subject = useMemo<AnalysisSubject | null>(() => asked && {
     key: asked.finding.key, title: asked.finding.subject, heading: `${asked.finding.title} · ${asked.finding.subject}`,
-    meta: asked.finding.lifecycle ? "최근 2시간에 실행된 S/W" : `화면 구간 ${formatWhen(asked.window.from)} ~ ${formatWhen(asked.window.to)}`,
+    meta: asked.finding.lifecycle ? "지금 실행 중인 S/W (최근 30분)" : `화면 구간 ${formatWhen(asked.window.from)} ~ ${formatWhen(asked.window.to)}`,
     intro: `${INTRO[asked.finding.lifecycle ? "lifecycle" : "signal"]} 보통 1~3분 걸립니다. 패널을 닫아도 분석은 계속됩니다. 처리 상태는 제안만 하고 바꾸지 않습니다.`,
     latest: () => api.latestSignalAnalysis(asked.finding.key),
     start: (options, onEvent) => api.analyzeSignal(asked.finding.key, { ...options, from: asked.window.from, to: asked.window.to }, onEvent),

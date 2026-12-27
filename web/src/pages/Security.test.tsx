@@ -83,7 +83,7 @@ describe("Security", () => {
     expect(details.textContent).toContain(".NET 8 · 프로세스 3개");
     expect(details.textContent).toContain("2026-11-10 (46일 지남)");
     expect(details.textContent).toContain("8.0.18 · BrokerService.dll");
-    fireEvent.click(screen.getByRole("button", { name: /S\/W 수명주기/ }));
+    fireEvent.click(screen.getByRole("button", { name: /S\/W 수명주기.*현재 기준/ }));
     expect(await screen.findByText("지원 종료일", { selector: "[role=columnheader] *, th *" })).toBeTruthy();
   });
 

@@ -70,12 +70,12 @@ describe("/api/security/signals", () => {
 });
 
 describe("/api/security/lifecycle", () => {
-  it("judges the last two hours' processes and hosts, and names the table", async () => {
+  it("judges the processes and hosts of the last half hour, and names the table", async () => {
     const { app, queries } = setup(() => ({ entities: [], totalCount: 0 }));
     const body = (await app.inject("/api/security/lifecycle")).json<LifecycleResponse>();
     expect(body).toMatchObject({ findings: [], stats: { processes: 0, hosts: 0, excluded: 0 }, reference: { source: "bundled", canRefresh: false }, truncated: [] });
     expect(queries.map((query) => query.get("entitySelector")).sort()).toEqual(["type(HOST)", "type(PROCESS_GROUP_INSTANCE)"]);
-    expect(Date.parse(body.to) - Date.parse(body.from)).toBe(2 * 3_600_000);
+    expect(Date.parse(body.to) - Date.parse(body.from)).toBe(30 * 60_000);
   });
 
   it("fetches no dates when the configuration turned it off", async () => {
