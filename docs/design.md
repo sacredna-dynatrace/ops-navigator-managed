@@ -728,7 +728,7 @@ PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호
 | 웹 공격(도구, 인젝션, 민감 파일), 401/403 반복 | ✔ nginx·Apache 접근 로그. IIS 형식은 제외(대상 환경에 없음) |
 | SSH 로그온 실패, root 로그온, sudo 거부, SSH 공격 문자열 | ✔ journald의 `ssh*` 유닛, `/var/log/secure`, `/var/log/auth.log`. auditd 줄은 제외 |
 | 계정 변경, Windows, 처음 보는 패턴 | 검증할 로그가 없어 미룬다 |
-| Application Security | 토큰 권한(`securityProblems.read`)이 생기면 검토한다 |
+| Application Security | 대상 환경에서 취약점 분석 기능이 꺼져 있다. 켜지면 검토한다(화면용 토큰에 `securityProblems.read`도 필요) |
 
 ### 16.2 읽는 방법 (`dt/logs.ts`, `domain/security.ts`)
 - `/logs/export`를 최신순으로 쿼리당 20,000줄까지 읽는다. 잘리면 어느 시각 이후만 읽었는지 화면에 알린다. `/logs/search`는 1,000건에서 조용히 멈추므로 쓰지 않는다.

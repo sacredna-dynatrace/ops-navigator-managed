@@ -245,6 +245,6 @@
 
 그 밖에:
 
-- MCP 토큰에 `securityProblems.read`가 없어 `list_security_problems`가 403이다.
+- `list_security_problems`가 403인 것은 토큰 때문이 아니다. API의 답은 `Forbidden. Vulnerability assessment entitlement is disabled.`로, 이 환경에서 취약점 분석 기능이 꺼져 있다. 권한이 없는 토큰은 `Token is missing required scope`로 답이 다르다. MCP 서버는 이 이유를 전하지 않고 `status code 403`만 준다(2026-12-27 확인).
 - `hasPublicTraffic`은 외부에 열린 nginx에서도 `false`였다.
 - 호출 관계: 서비스의 `toRelationships.calls`가 그 서비스를 **호출하는** 쪽이다. 웹 애플리케이션도 여기에 나온다.
