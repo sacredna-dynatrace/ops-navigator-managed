@@ -4,6 +4,9 @@
     powershell -ExecutionPolicy Bypass -File scripts\windows\autostart.ps1 install     start at every sign-in, and now
     ... autostart.ps1 status | start | stop | restart
     ... autostart.ps1 uninstall
+
+  Every five minutes Windows starts it again if it is gone. keep-running.mjs restarts the app when only the app ends,
+  but a software deployment that closes every node.exe ends both. After stop it stays off, also at sign-in, until start.
 #>
 param([Parameter(Mandatory)][ValidateSet("install", "uninstall", "start", "stop", "restart", "status")][string]$Action)
 $ErrorActionPreference = "Stop"
@@ -24,7 +27,8 @@ function Get-Own {
 }
 
 function Stop-Own {
-  if (Get-Task) { Stop-ScheduledTask -TaskName $TaskName }
+  # Disabled first, so that the five-minute check does not start it again.
+  if (Get-Task) { Disable-ScheduledTask -TaskName $TaskName | Out-Null; Stop-ScheduledTask -TaskName $TaskName }
   foreach ($process in @(Get-Own)) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
@@ -42,7 +46,7 @@ function Show-Status {
   $task = Get-Task
   $own = @(Get-Own)
   $version = Test-App
-  Write-Host "Starts at sign-in: $(if ($task) { 'yes' } else { 'no' })"
+  Write-Host "Starts at sign-in: $(if (-not $task) { 'no' } elseif ($task.State -eq 'Disabled') { 'no, stopped; autostart.ps1 start turns it on again' } elseif (@($task.Triggers).Count -gt 1) { 'yes, and checked every 5 minutes' } else { 'yes; run install again to have it checked every 5 minutes' })"
   Write-Host "Running:           $(if ($own.Count) { 'yes, processes ' + ($own.ProcessId -join ', ') } else { 'no' })"
   Write-Host "Answers:           $(if ($version) { "yes, version $version, http://localhost:$(Get-Port)" } else { 'no' })"
   Write-Host "Log:               $(Join-Path $Root 'data\logs\app.log')"
@@ -53,6 +57,7 @@ function Start-Own {
   if (@(Get-Own).Count -eq 0) {
     $listener = Get-NetTCPConnection -LocalPort (Get-Port) -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($listener) { throw "Port $(Get-Port) is used by process $($listener.OwningProcess), for example npm run dev or npm start. Close it first." }
+    Enable-ScheduledTask -TaskName $TaskName | Out-Null
     Start-ScheduledTask -TaskName $TaskName
   }
   foreach ($try in 1..30) { if (Test-App) { break }; Start-Sleep -Seconds 1 }
@@ -66,11 +71,12 @@ switch ($Action) {
     $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
     # conhost --headless: no console window.
     $run = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument "--headless `"$node`" `"$Runner`"" -WorkingDirectory $Root
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    # IgnoreNew below: while it runs, the check does nothing. It only runs while the user is signed in.
+    $triggers = @((New-ScheduledTaskTrigger -AtLogOn -User $user), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)))
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
     Stop-Own
-    Register-ScheduledTask -TaskName $TaskName -Action $run -Trigger $trigger -Principal $principal -Settings $settings -Force -Description "Runs $App and starts it again when it ends. Remove with scripts\windows\autostart.ps1 uninstall." | Out-Null
+    Register-ScheduledTask -TaskName $TaskName -Action $run -Trigger $triggers -Principal $principal -Settings $settings -Force -Description "Runs $App and starts it again when it ends. Remove with scripts\windows\autostart.ps1 uninstall." | Out-Null
     Start-Own
   }
   "uninstall" { Stop-Own; if (Get-Task) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }; Show-Status }
