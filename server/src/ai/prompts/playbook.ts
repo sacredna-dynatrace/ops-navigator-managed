@@ -100,6 +100,7 @@ Call tools in parallel when the calls do not depend on each other. Most entries 
 
 ${DATA_FACTS}
 - The addresses of the signal's own sources stay readable in the task and in results; all others are "[IP]". "[SECRET]" is a masked credential. Do not ask for them.
+- list_security_problems answers 403 when vulnerability analysis is not enabled in the environment, and also when the token may not read it; the tool does not say which. After a 403 do not call it again. Say that known vulnerabilities could not be checked in Dynatrace, without blaming the token, and point to a scan of the image or the vendor's advisories instead.
 - query_logs does take conditions: "Accepted" AND "sshd", "a" OR "b" (at most 10), and fields such as host.name="…", log.source="…", journald.unit="ssh*", container.name="…", k8s.namespace.name="…". Words match whole, without case, and punctuation is ignored: "/.env" also finds "env". A wildcard inside a quoted text is refused. An address in quotes finds its lines.
 - query_logs returns at most 1000 lines and does not say when there are more: use a narrower window before you count.
 - For a host's name in a log and in an entity: the entity's name can be longer.
