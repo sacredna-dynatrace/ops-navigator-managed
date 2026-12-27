@@ -75,9 +75,31 @@ npm run smoke:claude -w server    # Claude + MCP 연결 스모크 테스트 (API
 
 `.mcp.json`에 `dynatrace-managed` MCP 서버가 등록되어 있습니다. `.env`의 `DT_MCP_TOKEN`과 `config/dt-config.yaml`을 그대로 씁니다.
 
+## Windows PC에서 항상 켜 두기
+
+로그인할 때 앱이 자동으로 켜지고, 꺼지면 다시 켜집니다. 관리자 권한은 필요 없습니다. 먼저 `npm run build`로 빌드한 뒤 실행합니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\autostart.ps1 install
+```
+
+`install` 자리에 넣을 수 있는 명령:
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `install` | 작업 스케줄러에 "Ops Navigator Managed"를 등록하고 바로 켬 |
+| `status` | 등록 여부, 실행 여부, 주소, 로그 위치 |
+| `stop`, `start` | 끄기, 켜기. 끈 뒤에도 다음 로그인 때는 켜짐 |
+| `restart` | 빌드나 설정을 바꾼 뒤 다시 켜기 |
+| `uninstall` | 끄고 등록 해제. 분석 기록과 처리 상태는 남음 |
+
+- `npm run dev`나 `npm start`를 쓰기 전에는 `stop`을 먼저 실행합니다. 같은 포트를 씁니다.
+- PC가 꺼지거나 절전 상태면 앱도 멈춥니다. 모니터링 데이터는 Managed에 쌓이므로 빠지지 않습니다.
+- 로그는 `data/logs/app.log`에 있습니다. 10MB가 넘으면 `app.log.1`로 옮깁니다.
+
 ## 배포
 
-`Dockerfile` 하나로 화면, BFF, MCP 서버를 함께 담습니다. GCP에 올리는 절차와 스크립트는 [docs/deploy-gcp.md](docs/deploy-gcp.md)에 있습니다.
+`Dockerfile` 하나로 화면, BFF, MCP 서버를 함께 담습니다. GCP에 올리는 절차와 스크립트는 [docs/deploy-gcp.md](docs/deploy-gcp.md)에 있습니다. 도메인과, 권한을 한 번 부여해 줄 프로젝트 관리자가 필요합니다.
 
 ```bash
 docker build -t ops-navigator-managed .
