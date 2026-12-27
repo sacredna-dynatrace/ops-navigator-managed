@@ -759,7 +759,7 @@ PR H는 로그 신호와 처리 상태, PR I는 S/W 수명주기, PR J는 신호
 | GET | `/api/security/lifecycle` | 신호, 확인한 프로세스·호스트 수, 쓴 기준표, 잘림(`LifecycleResponse`) |
 | POST | `/api/security/lifecycle/refresh` | 기준표를 지금 받는다. 꺼져 있으면 409 |
 
-- **대상:** 화면의 기간과 상관없이 최근 2시간에 실행된 프로세스와 호스트(`entities.read`). Java, Node.js, PHP, Python, nginx, Apache httpd, Tomcat, .NET과 호스트 OS를 본다. Go와 Spring Boot는 보지 않는다.
+- **대상:** 화면의 기간과 상관없이 지금 실행 중인, 곧 최근 30분에 확인된 프로세스와 호스트(`entities.read`). 기간을 길게 잡으면 업그레이드로 이미 없어진 버전도 나온다(notes §18). Java, Node.js, PHP, Python, nginx, Apache httpd, Tomcat, .NET과 호스트 OS를 본다. Go와 Spring Boot는 보지 않는다.
 - **판정:** 지원 종료 뒤는 높음, 180일 안은 중간, 365일 안은 낮음이다. 그보다 길면 신호가 아니다. 종료일 당일까지는 지원 중으로 본다(UTC).
 - 버전을 모르거나 기준표에 없으면 버리지 않고 '낮음'으로 보여 준다.
 - **묶기:** 제품 버전 × 호스트 그룹이 한 신호다. 업그레이드 작업 하나에 해당한다.

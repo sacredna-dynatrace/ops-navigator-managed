@@ -9,8 +9,11 @@ import { readOsHosts, readRuntimeProcesses, type OsHost, type RuntimeProcess } f
 import type { LifecycleDates } from "./lifecycleDates.js";
 import { cycleOf, daysTo, displayVersion, labelOf, osOf, productOf, PRODUCTS, RUNTIME_NAMES, supportedCycles, type LifecycleTable } from "./lifecycleTable.js";
 
-/** "Running now", whatever the page's timeframe: a host upgraded this morning shows its new version only. */
-const NOW_MS = 2 * 3_600_000;
+/**
+ * "Running now", whatever the page's timeframe: a longer window also returns processes that an upgrade has
+ * already replaced. A running one was seen at most five minutes ago, so half an hour misses none.
+ */
+const NOW_MS = 30 * 60_000;
 /** Within a year: medium within six months, low before that. Past its end: high. */
 const DUE_DAYS = 365;
 const SOON_DAYS = 180;

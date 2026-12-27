@@ -87,7 +87,7 @@ const LifecycleLine = ({ data, onRefreshed }: { data: LifecycleResponse; onRefre
   };
   const failure = error ?? reference.error;
   return <div className="security-scans">
-    S/W 수명주기: 위 기간과 상관없이 최근 2시간에 실행된 프로세스 {stats.processes.toLocaleString()}개와 호스트 {stats.hosts.toLocaleString()}대를 봅니다.
+    S/W 수명주기: 조회 기간이 아니라 지금 실행 중인 S/W를 봅니다(최근 30분에 확인된 프로세스 {stats.processes.toLocaleString()}개, 호스트 {stats.hosts.toLocaleString()}대).
     {stats.excluded > 0 && ` OS나 Dynatrace에 딸린 런타임 ${stats.excluded.toLocaleString()}개는 뺐습니다.`}
     {" "}지원 종료일은 {reference.source === "bundled" ? `앱에 들어 있는 표(${reference.asOf})` : `endoflife.date에서 ${reference.asOf}에 받은 표`}를 씁니다.
     {reference.failed.length > 0 && ` 받지 못해 이전 날짜를 쓰는 제품: ${reference.failed.join(", ")}.`}
@@ -186,7 +186,7 @@ export const Security = () => {
         {SEC_CATEGORIES.map((item) => {
           const counts = countFindings(inGroup.filter((finding) => finding.category === item), triage);
           return <button key={item} type="button" className={`security-tile${category === item ? " security-tile-active" : ""}${counts.openHigh > 0 ? " security-tile-high" : ""}`} onClick={() => setCategory(category === item ? null : item)} aria-pressed={category === item}>
-            <span className="security-tile-title">{CATEGORY_TITLES[item]}</span>
+            <span className="security-tile-title">{CATEGORY_TITLES[item]}{item === "lifecycle" && <span className="security-tile-scope"> · 현재 기준</span>}</span>
             {partOf(item).data ? <CountLines counts={counts} /> : <span className="security-note">{partOf(item).isLoading ? "읽는 중…" : "-"}</span>}
           </button>;
         })}
