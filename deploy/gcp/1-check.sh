@@ -30,8 +30,13 @@ body="{\"permissions\":[$(printf '"%s",' "${wanted[@]}" | sed 's/,$//')]}"
 # The token goes in through stdin, so it is on no command line.
 granted="$(printf 'Authorization: Bearer %s' "$(gcloud auth print-access-token)" | curl -sS --fail-with-body -X POST -H @- -H 'Content-Type: application/json' -d "$body" \
   "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT_ID:testIamPermissions")" || die "The permission test failed: $granted"
-for permission in "${wanted[@]}"; do grep -q "\"$permission\"" <<<"$granted" || bad "$permission"; done
-[ "$problems" -gt 0 ] || good "all ${#wanted[@]} permissions"
+before=$problems admin=0
+for permission in "${wanted[@]}"; do
+  if grep -q "\"$permission\"" <<<"$granted"; then continue; fi
+  # 2-setup.sh does without these: it writes the commands down for an administrator.
+  case "$permission" in *.setIamPolicy) echo "  ADMIN    $permission"; admin=$((admin + 1)) ;; *) bad "$permission" ;; esac
+done
+[ "$problems" -gt "$before" ] || good "$((${#wanted[@]} - admin)) of ${#wanted[@]} permissions; $admin steps need an administrator, once"
 
 say "Names (opsnav-*) that are taken already"
 gcloud compute instances list --filter='name~^opsnav-' --format='value(name)' || true

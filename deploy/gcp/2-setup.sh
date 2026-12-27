@@ -7,6 +7,19 @@ echo "This creates billable resources called opsnav-* in the project $PROJECT_ID
 read -rp "Type the project id to go on: " answer
 [ "$answer" = "$PROJECT_ID" ] || die "Stopped. Nothing was created."
 
+# Giving another account access needs a permission that an Editor of the project does not have. What cannot
+# be granted here is collected for an administrator, each on one opsnav-* resource only.
+FOR_ADMIN=.generated/for-admin.sh
+mkdir -p .generated
+rm -f "$FOR_ADMIN"
+grant() {
+  local kind="$1" name="$2" member="$3"; shift 3
+  if has_grant "$kind" "$name" "$member"; then echo "granted  $name to $member"; return; fi
+  if gcloud "$@" --member="$member" --format=none 2>/dev/null; then echo "granting $name to $member"; return; fi
+  echo "FOR ADMIN: $name to $member"
+  { printf 'gcloud'; printf ' %q' "$@" "--member=$member" "--project=$PROJECT_ID"; echo; } >> "$FOR_ADMIN"
+}
+
 say "Network of its own"
 ensure "network opsnav-net" gcloud compute networks describe opsnav-net -- gcloud compute networks create opsnav-net --subnet-mode=custom
 ensure "subnet opsnav-subnet" gcloud compute networks subnets describe opsnav-subnet --region="$REGION" -- \
@@ -35,12 +48,12 @@ for secret in "${SECRETS[@]}"; do
     unset value
   fi
   # On this secret only, not on the project.
-  gcloud secrets add-iam-policy-binding "$secret" --member="serviceAccount:$VM_ACCOUNT" --role=roles/secretmanager.secretAccessor --format=none
+  grant secret "$secret" "serviceAccount:$VM_ACCOUNT" secrets add-iam-policy-binding "$secret" --role=roles/secretmanager.secretAccessor
 done
 
 say "Image repository"
 ensure "repository opsnav" gcloud artifacts repositories describe opsnav --location="$REGION" -- gcloud artifacts repositories create opsnav --location="$REGION" --repository-format=docker
-gcloud artifacts repositories add-iam-policy-binding opsnav --location="$REGION" --member="serviceAccount:$VM_ACCOUNT" --role=roles/artifactregistry.reader --format=none
+grant repository opsnav "serviceAccount:$VM_ACCOUNT" artifacts repositories add-iam-policy-binding opsnav --location="$REGION" --role=roles/artifactregistry.reader
 
 say "Data disk with a daily snapshot, kept 14 days"
 ensure "disk opsnav-data" gcloud compute disks describe opsnav-data --zone="$ZONE" -- gcloud compute disks create opsnav-data --zone="$ZONE" --size=10GB --type=pd-balanced
@@ -63,8 +76,7 @@ gcloud compute backend-services update opsnav-backend --global --iap=enabled
 [ -n "$(gcloud compute backend-services describe opsnav-backend --global --format='value(backends)')" ] || \
   gcloud compute backend-services add-backend opsnav-backend --global --instance-group=opsnav-group --instance-group-zone="$ZONE"
 for member in $MEMBERS; do
-  gcloud iap web add-iam-policy-binding --resource-type=backend-services --service=opsnav-backend --member="$member" --role=roles/iap.httpsResourceAccessor --format=none
-  echo "may open the app: $member"
+  grant app opsnav-backend "$member" iap web add-iam-policy-binding --resource-type=backend-services --service=opsnav-backend --role=roles/iap.httpsResourceAccessor
 done
 ensure "address opsnav-ip" gcloud compute addresses describe opsnav-ip --global -- gcloud compute addresses create opsnav-ip --global
 ensure "certificate opsnav-cert" gcloud compute ssl-certificates describe opsnav-cert --global -- gcloud compute ssl-certificates create opsnav-cert --global --domains="$DOMAIN"
@@ -77,4 +89,10 @@ ensure "forwarding rule opsnav-https" gcloud compute forwarding-rules describe o
 say "Done"
 echo "1. Add this DNS record:  $DOMAIN  A  $(gcloud compute addresses describe opsnav-ip --global --format='value(address)')"
 echo "2. If the Managed cluster only lets known addresses in, allow:  $(gcloud compute addresses describe opsnav-nat-ip --region="$REGION" --format='value(address)')"
-echo "3. Next: 3-deploy.sh"
+if [ -f "$FOR_ADMIN" ]; then
+  echo "3. Ask an administrator of $PROJECT_ID to run these commands. Without them the VM cannot start the app and nobody can open it:"
+  echo; cat "$FOR_ADMIN"; echo
+  echo "4. After that: 3-deploy.sh"
+else
+  echo "3. Next: 3-deploy.sh"
+fi
