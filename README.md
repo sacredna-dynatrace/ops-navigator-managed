@@ -77,7 +77,7 @@ npm run smoke:claude -w server    # Claude + MCP 연결 스모크 테스트 (API
 
 ## Windows PC에서 항상 켜 두기
 
-로그인할 때 앱이 자동으로 켜지고, 꺼지면 다시 켜집니다. 관리자 권한은 필요 없습니다. 먼저 `npm run build`로 빌드한 뒤 실행합니다.
+로그인할 때 앱이 자동으로 켜지고, 꺼지면 늦어도 5분 안에 다시 켜집니다. 관리자 권한은 필요 없습니다. 먼저 `npm run build`로 빌드한 뒤 실행합니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\autostart.ps1 install
@@ -89,12 +89,13 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\autostart.ps1 install
 | --- | --- |
 | `install` | 작업 스케줄러에 "Ops Navigator Managed"를 등록하고 바로 켬 |
 | `status` | 등록 여부, 실행 여부, 주소, 로그 위치 |
-| `stop`, `start` | 끄기, 켜기. 끈 뒤에도 다음 로그인 때는 켜짐 |
+| `stop`, `start` | 끄기, 켜기. `stop`으로 끄면 `start`를 실행할 때까지 다음 로그인에도 켜지지 않음 |
 | `restart` | 빌드나 설정을 바꾼 뒤 다시 켜기 |
 | `uninstall` | 끄고 등록 해제. 분석 기록과 처리 상태는 남음 |
 
 - `npm run dev`나 `npm start`를 쓰기 전에는 `stop`을 먼저 실행합니다. 같은 포트를 씁니다.
 - PC가 꺼지거나 절전 상태면 앱도 멈춥니다. 모니터링 데이터는 Managed에 쌓이므로 빠지지 않습니다.
+- 회사 배포 도구가 Node.js를 설치하면서 실행 중인 `node.exe`를 모두 닫으면 앱도 꺼집니다. 예약 작업이 5분마다 확인해 다시 켭니다.
 - 로그는 `data/logs/app.log`에 있습니다. 10MB가 넘으면 `app.log.1`로 옮깁니다.
 
 ## 배포
