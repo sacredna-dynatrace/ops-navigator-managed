@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { AppHeader } from "@dynatrace/strato-components/layouts";
 import { api } from "../api/client";
 import { useApi } from "../api/useApi";
+import { ThemeControl } from "./ThemeControl";
 
 export const Header = () => {
   const config = useApi(api.config);
@@ -16,9 +17,11 @@ export const Header = () => {
         <AppHeader.NavigationItem as={Link} to="/poc">Status</AppHeader.NavigationItem>
       </AppHeader.Navigation>
       <AppHeader.ActionItems>
-        <span className="version-badge">
+        {/* Keys, because ActionItems gives a keyless child a new one on every render, which remounts it. */}
+        <span key="version" className="version-badge">
           {config.data ? `${config.data.environmentName} · ${config.data.user} · v${config.data.version}` : "…"}
         </span>
+        <ThemeControl key="theme" />
       </AppHeader.ActionItems>
     </AppHeader>
   );
