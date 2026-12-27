@@ -5,6 +5,7 @@ legacy
 docs
 data
 config
+deploy
 .env
 .env.*
 .git
