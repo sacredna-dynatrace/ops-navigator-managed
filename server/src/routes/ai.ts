@@ -33,12 +33,13 @@ const Question = Conversation.extend({ text: z.string().trim().min(1).max(4_000)
 /** Keeps proxies from closing a stream while Claude thinks. */
 const HEARTBEAT_MS = 15_000;
 
-export const aiRoutes = (app: FastifyInstance, analyst: Analyst | null, offReason: () => string) => {
+export const aiRoutes = (app: FastifyInstance, analyst: Analyst | null, /** Null when it is on. */ offReason: () => string | null) => {
   const route = <T>(method: "GET" | "POST", url: string, schema: z.ZodType<T>, handle: (source: Analyst, input: T, user: string, reply: FastifyReply) => unknown) =>
     app.route({
       method, url,
       handler: async (request, reply) => {
-        if (!analyst) return reply.code(503).send({ error: "ai_off", message: offReason() });
+        const off = offReason();
+        if (!analyst || off) return reply.code(503).send({ error: "ai_off", message: off ?? "AI is off" });
         const body = request.body && typeof request.body === "object" ? request.body : {};
         const input = schema.safeParse({ ...(request.query as object), ...body, ...(request.params as object) });
         if (!input.success) return reply.code(400).send({ error: "bad_request", message: z.prettifyError(input.error) });

@@ -19,8 +19,8 @@ security:
   # End-of-support dates from endoflife.date, once a week. Only product names go out. false: the bundled table.
   fetchLifecycle: true
 ai:
-  # false: for sites that may not reach an AI service. Nothing goes to Claude, no MCP server starts, and the screens
-  # show no AI buttons. ANTHROPIC_API_KEY, DT_MCP_TOKEN and dt-config.yaml are then not needed.
+  # The AI can be switched off on the Status page. false here also stops anyone from switching it on there,
+  # and no MCP server starts. Either way ANTHROPIC_API_KEY, DT_MCP_TOKEN and dt-config.yaml are not needed.
   enabled: true
   model: claude-opus-5-5
   effort:

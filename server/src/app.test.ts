@@ -77,7 +77,34 @@ describe("BFF routes", () => {
     // No key: something to fix, so the button stays and says why.
     expect((await (await app()).inject("/api/config")).json()).toMatchObject({ aiEnabled: false, aiHidden: false });
     const off = await app({ config: { ...config, ai: { ...config.ai, enabled: false } } });
-    expect((await off.inject("/api/config")).json()).toMatchObject({ aiEnabled: false, aiHidden: true });
+    expect((await off.inject("/api/config")).json()).toMatchObject({ aiEnabled: false, aiHidden: true, aiSwitch: { on: false, locked: true } });
+  });
+
+  it("switches the AI off and on for everyone, and keeps it over a restart", async () => {
+    const store = new Store(":memory:");
+    const ai = { client: {}, alias: "x", mcp: { status: () => ({ state: "ready", detail: "", tools: [], stderr: [] }) } } as unknown as AppDeps["ai"];
+    const deps = { store, ai, mcpStatus: () => ({ state: "ready" as const, detail: "", tools: [], stderr: [] }) };
+    const server = await app(deps);
+    const set = (enabled: unknown) => server.inject({ method: "POST", url: "/api/settings/ai", payload: { enabled } });
+    const shown = async (from = server) => (await from.inject("/api/config")).json();
+    expect(await shown()).toMatchObject({ aiEnabled: true, aiHidden: false, aiSwitch: { on: true, locked: false, by: null } });
+
+    expect((await set("no")).statusCode).toBe(400);
+    expect((await set(false)).statusCode).toBe(200);
+    expect(await shown()).toMatchObject({ aiEnabled: false, aiHidden: true, aiSwitch: { on: false, locked: false, by: "tester" } });
+    // Not only hidden: a page opened before is refused too.
+    expect((await server.inject("/api/ai/usage")).statusCode).toBe(503);
+    expect(await shown(await app(deps))).toMatchObject({ aiHidden: true });
+
+    await set(true);
+    expect(await shown()).toMatchObject({ aiEnabled: true, aiHidden: false });
+    expect((await server.inject("/api/ai/usage")).statusCode).toBe(200);
+  });
+
+  it("does not let the screen turn on what the configuration rules out", async () => {
+    const off = await app({ config: { ...config, ai: { ...config.ai, enabled: false } } });
+    expect((await off.inject({ method: "POST", url: "/api/settings/ai", payload: { enabled: true } })).statusCode).toBe(409);
+    expect((await off.inject("/api/config")).json()).toMatchObject({ aiHidden: true });
   });
 
   it("lists management zones by name", async () => {

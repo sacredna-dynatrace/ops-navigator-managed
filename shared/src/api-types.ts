@@ -26,8 +26,10 @@ export type PublicConfig = {
   environmentName: string;
   uiBase: string;
   aiEnabled: boolean;
-  /** `ai.enabled: false`: the screens show nothing of the AI. Off for another reason, the buttons stay, disabled. */
+  /** Turned off, on the Status page or in the configuration: the screens show nothing of the AI but its switch. Off for another reason, the buttons stay, disabled. */
   aiHidden: boolean;
+  /** `locked`: the configuration file rules the AI out. `by` and `at`: the last change on the Status page. */
+  aiSwitch: { on: boolean; locked: boolean; by: string | null; at: string | null };
   /** Why the AI is off, for the button's hint; null when it is on. */
   aiOffReason: string | null;
   user: string;

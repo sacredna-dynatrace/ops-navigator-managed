@@ -16,8 +16,10 @@ import { BlastRadius } from "./domain/blastRadius.js";
 import { LifecycleDates } from "./domain/lifecycleDates.js";
 import { readNodeEvidence } from "./domain/nodeEvidence.js";
 import { readSignalEvidence } from "./domain/securityEvidence.js";
+import { AiSwitch } from "./ai/switch.js";
 import { aiRoutes } from "./routes/ai.js";
 import { blastRoutes } from "./routes/blast.js";
+import { settingsRoutes } from "./routes/settings.js";
 import { securityRoutes } from "./routes/security.js";
 import { topologyRoutes } from "./routes/topology.js";
 import type { Store } from "./store/db.js";
@@ -82,16 +84,17 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   const links = linksTo(uiBaseOf(config));
   const blast = dt ? new BlastRadius(dt, links, config.managed.caps.problems) : null;
   const dates = new LifecycleDates({ store: deps.store, enabled: config.security.fetchLifecycle, fetch: deps.fetch, log: (message) => app.log.info(message) });
+  const aiSwitch = new AiSwitch(deps.store, config.ai.enabled);
   const analyst = deps.ai && blast && dt
     ? new Analyst({
       ...deps.ai, store: deps.store, source: { detail: (id) => blast.detail(id), graph: (id) => blast.graph(id), evidence: (id, window) => readNodeEvidence({ dt, links }, id, window), signal: (key, window) => readSignalEvidence({ dt, links }, dates, key, window) },
-      ai: config.ai, log: (event, message) => app.log.info(event, message),
+      allowed: () => aiSwitch.state().on, ai: config.ai, log: (event, message) => app.log.info(event, message),
     })
     : null;
   app.addHook("preClose", async () => analyst?.stop());
   /** Why an analysis cannot start now, whoever asks; null when it can. */
   const aiOffReason = (): string | null => {
-    if (!config.ai.enabled) return "설정에서 AI를 껐습니다 (ai.enabled: false).";
+    if (aiSwitch.offReason()) return aiSwitch.offReason();
     if (!deps.ai) return "서버에 ANTHROPIC_API_KEY가 설정되지 않았습니다.";
     if (!blast) return "서버에 DT_API_TOKEN이 설정되지 않았습니다.";
     const mcp = deps.mcpStatus();
@@ -112,8 +115,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
         tools: mcp.tools,
         missing,
       },
-      anthropic: !config.ai.enabled
-        ? { state: "off", detail: "ai.enabled is false" }
+      anthropic: !aiSwitch.state().on
+        ? { state: "off", detail: config.ai.enabled ? "turned off on the Status page" : "ai.enabled is false" }
         : !deps.ai
           ? { state: "off", detail: "ANTHROPIC_API_KEY is not set" }
           : analyst?.lastError
@@ -128,7 +131,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     environmentName: config.managed.name,
     uiBase: uiBaseOf(config),
     aiEnabled: aiOffReason() === null,
-    aiHidden: !config.ai.enabled,
+    aiHidden: !aiSwitch.state().on,
+    aiSwitch: aiSwitch.state(),
     aiOffReason: aiOffReason(),
     user: request.user,
   }));
@@ -141,7 +145,8 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
   blastRoutes(app, blast);
   topologyRoutes(app, dt && { dt, links, problemCap: config.managed.caps.problems });
   securityRoutes(app, dt && { dt, links }, deps.store, dates);
-  aiRoutes(app, analyst, () => aiOffReason() ?? "AI is off");
+  aiRoutes(app, analyst, () => aiSwitch.offReason() ?? (analyst ? null : aiOffReason() ?? "AI is off"));
+  settingsRoutes(app, aiSwitch, () => analyst?.stop());
 
   const webDist = deps.webDist ?? resolve(ROOT_DIR, "web", "dist");
   if (existsSync(resolve(webDist, "index.html"))) {

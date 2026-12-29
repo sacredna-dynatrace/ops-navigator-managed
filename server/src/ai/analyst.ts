@@ -12,6 +12,7 @@ import type { AiConversation, AiEvent, AiExchange, AiUsageSummary, AnswerLanguag
 import type { AppConfig } from "../config.js";
 import type { Conversation, Messages, Store } from "../store/db.js";
 import { AiError, Guard } from "./guard.js";
+import { AI_TURNED_OFF } from "./switch.js";
 import { effortMessage, runLoop, type Effort } from "./loop.js";
 import type { McpStatus } from "./mcp.js";
 import type { NodeEvidence } from "../domain/nodeEvidence.js";
@@ -39,6 +40,8 @@ export type AnalystDeps = {
   store: Store;
   source: AnalysisSource;
   ai: AppConfig["ai"];
+  /** False once someone turned the AI off; asked again after the data for an analysis was read. */
+  allowed?: () => boolean;
   log?: (event: object, message: string) => void;
   now?: () => number;
 };
@@ -109,6 +112,7 @@ export class Analyst {
     this.analyzing.set(subject, id);
     try {
       const prompt = await write();
+      if (this.deps.allowed?.() === false) throw new AiError("ai_off", AI_TURNED_OFF, 503);
       const at = this.at();
       const conversation: Conversation = { id, kind, subject, user, createdAt: at, updatedAt: at, messages: [{ role: "user", content: prompt }], window };
       this.deps.store.createConversation(conversation);
