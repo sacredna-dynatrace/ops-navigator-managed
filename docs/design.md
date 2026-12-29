@@ -491,7 +491,7 @@ CREATE TABLE ai_usage (
    - BFF는 `x-goog-iap-jwt-assertion` JWT를 Google 공개키로 **검증**하고(`aud` = `/projects/{번호}/global/backendServices/{id}`), 그 안의 `email`을 사용자로 쓴다. 검증에 실패하면 401을 돌려준다.
    - 로컬 개발에서는 `auth.mode: none`으로 끄고 사용자를 `dev`로 둔다.
    - `BIND_HOST` 기본값은 `127.0.0.1`이다. VM에서는 내부 IP에만 바인딩하고, 방화벽으로 LB 헬스체크와 IAP 대역(`35.191.0.0/16`, `130.211.0.0/22`)만 허용한다.
-3. **데이터 반출:** Claude로 나가는 데이터는 문제 정보, 엔티티 이름, 축약한 지표와 로그다. 마스킹을 적용하고, 설정 `ai.enabled: false`로 AI 전체를 끌 수 있게 한다.
+3. **데이터 반출:** Claude로 나가는 데이터는 문제 정보, 엔티티 이름, 축약한 지표와 로그다. 마스킹을 적용하고, Status 페이지의 스위치(`POST /api/settings/ai`, SQLite `reference_data`의 `setting:ai`)로 AI 전체를 끌 수 있게 한다. 모든 사용자에게 적용되고, 진행 중인 실행을 중단하며, `/api/ai/*`는 503이 된다. 화면에서는 AI 버튼과 Status의 AI 항목이 사라진다(`aiHidden`). 설정 `ai.enabled: false`는 화면에서 다시 켤 수 없는 잠금이다. 키가 없거나 MCP가 준비되지 않은 것은 고칠 문제이므로 버튼을 남기고 이유를 보여 준다.
    - 보안 신호 분석은 그 신호의 출발지 IP, 시도한 계정 이름, 요청 경로, 원본 로그 줄도 보낸다. 이것이 없으면 판단할 수 없다. 다른 IP와 토큰·비밀번호는 가린다. 비밀값은 알려진 형식(`password=`, `Authorization`, AWS·GitHub 키 등)만 찾으므로 모두 가린다는 보장은 없다.
    - endoflife.date에는 제품 이름만 보낸다(§16.5). `security.fetchLifecycle: false`로 끌 수 있다.
 4. **최소 권한:** 두 토큰 모두 읽기 스코프만 준다(§5.4).
@@ -519,7 +519,7 @@ managed:
 security:
   fetchLifecycle: true  # false면 endoflife.date에 요청하지 않고 번들된 표만 쓴다 (§16.5)
 ai:
-  enabled: true
+  enabled: true         # false면 화면의 스위치로도 켤 수 없다 (§8)
   model: claude-opus-5-5
   effort: { analysis: high, followUp: medium }
   limits: { toolCallsPerRun: 25, turnsPerRun: 12, inputTokensPerRun: 400000, runsPerUserPerDay: 20, monthlyUsd: 50 }

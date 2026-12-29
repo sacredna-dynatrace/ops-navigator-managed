@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 const failure = async (response: Response) => {
   const body = await response.json().catch(() => ({})) as { message?: string; conversationId?: string };
-  return new ApiError(body.message ?? response.statusText, response.status, body.conversationId);
+  return new ApiError(body.message || response.statusText || `HTTP ${response.status}`, response.status, body.conversationId);
 };
 
 const getJson = async <T,>(path: string): Promise<T> => {
@@ -48,6 +48,8 @@ const run = async (path: string, body: object, onEvent: (event: AiEvent) => void
 export const api = {
   health: () => getJson<Health>("/api/health"),
   config: () => getJson<PublicConfig>("/api/config"),
+  /** For everyone who uses the app. */
+  setAi: async (enabled: boolean) => { await post("/api/settings/ai", { enabled }, "application/json"); },
   zones: () => getJson<ZonesResponse>("/api/zones"),
   tags: () => getJson<TagsResponse>("/api/tags"),
   problems: ({ from, to, zone, tags }: { from: string; to: string; zone: string | null; tags: string[] }) => {

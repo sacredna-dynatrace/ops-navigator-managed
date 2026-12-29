@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { Button } from "@dynatrace/strato-components/buttons";
 import type { SecFinding } from "@opsnav/shared/security";
 import { api } from "../api/client";
-import { useApi } from "../api/useApi";
 import { AiPanel, type AnalysisSubject } from "./AiPanel";
+import { AnalyzeButton } from "./AnalyzeButton";
 import { formatWhen } from "../pages/blastText";
 
 type SignalAnalyzeProps = { finding: SecFinding; window: { from: string; to: string } };
@@ -15,7 +14,6 @@ const INTRO = {
 
 /** The button in a finding's details that asks Claude about it, over the timeframe it was found in. */
 export const SignalAnalyze = ({ finding, window }: SignalAnalyzeProps) => {
-  const config = useApi(api.config);
   /** Kept as it was on the click: a refresh moves the timeframe on under an open panel. */
   const [asked, setAsked] = useState<SignalAnalyzeProps | null>(null);
   const subject = useMemo<AnalysisSubject | null>(() => asked && {
@@ -26,7 +24,7 @@ export const SignalAnalyze = ({ finding, window }: SignalAnalyzeProps) => {
     start: (options, onEvent) => api.analyzeSignal(asked.finding.key, { ...options, from: asked.window.from, to: asked.window.to }, onEvent),
   }, [asked]);
   return <div className="flow-restart">
-    <span title={config.data?.aiOffReason ?? undefined}><Button variant="emphasized" size="condensed" disabled={!config.data?.aiEnabled} onClick={() => setAsked({ finding, window })}>Claude로 분석</Button></span>
+    <AnalyzeButton onClick={() => setAsked({ finding, window })} />
     {subject && <AiPanel key={subject.key} subject={subject} onClose={() => setAsked(null)} />}
   </div>;
 };

@@ -16,7 +16,9 @@ import { Markdown } from "@dynatrace/strato-components/content";
 import { TimeframeSelector, TIMEFRAME_SELECTOR_PRESETS } from "@dynatrace/strato-components/filters";
 import type { HealthCheck, ManagementZone } from "@opsnav/shared/api-types";
 import { api } from "../api/client";
+import { loadConfig } from "../api/config";
 import { useApi } from "../api/useApi";
+import { AiSwitch } from "../components/AiSwitch";
 import { ProblemTrend, type TimeRange } from "../components/ProblemTrend";
 
 const HOUR = 3_600_000;
@@ -46,6 +48,9 @@ const SAMPLE_MARKDOWN = `### 결론
 export const StratoPoc = () => {
   const health = useApi(api.health);
   const zones = useApi(api.zones);
+  const config = useApi(loadConfig, { keepPrevious: true });
+  /** Nothing about the AI but its switch, where it is turned off. */
+  const showAi = config.data?.aiHidden === false;
   const [timeframe, setTimeframe] = useState<Timeframe | null>(null);
   const [range, setRange] = useState<TimeRange | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -71,16 +76,21 @@ export const StratoPoc = () => {
         </Flex>
       </Flex>
 
+      {config.data?.aiSwitch && <>
+        <Heading level={2}>AI 기능</Heading>
+        <AiSwitch setting={config.data.aiSwitch} onChanged={() => { config.reload(); health.reload(); }} />
+      </>}
+
       <Heading level={2}>BFF 연결</Heading>
       {health.error && <Paragraph className="state-error">/api/health 실패: {health.error}</Paragraph>}
       {health.data && (
         <div className="health-grid">
           <CheckRow name="Managed API" check={health.data.managed} />
-          <CheckRow name="Managed MCP" check={health.data.mcp} />
-          <CheckRow name="Anthropic" check={health.data.anthropic} />
+          {showAi && <CheckRow name="Managed MCP" check={health.data.mcp} />}
+          {showAi && <CheckRow name="Anthropic" check={health.data.anthropic} />}
         </div>
       )}
-      {health.data?.mcp.tools && health.data.mcp.tools.length > 0 && (
+      {showAi && health.data?.mcp.tools && health.data.mcp.tools.length > 0 && (
         <Paragraph>MCP 도구 {health.data.mcp.tools.length}개: {health.data.mcp.tools.join(", ")}</Paragraph>
       )}
 
@@ -94,6 +104,7 @@ export const StratoPoc = () => {
       <Heading level={2}>차트 (XYChart, 샘플 데이터)</Heading>
       <ProblemTrend problems={problems} timeframe={{ from: now - 24 * HOUR, to: now }} range={range} onRange={setRange} isLoading={false} />
 
+      {showAi && <>
       <Heading level={2}>Sheet + Markdown</Heading>
       <Flex>
         <Button variant="emphasized" onClick={() => setSheetOpen(true)}>분석 패널 열기</Button>
@@ -101,6 +112,7 @@ export const StratoPoc = () => {
       <Sheet title="Claude 분석 (샘플)" show={sheetOpen} onDismiss={() => setSheetOpen(false)} actions={<Button onClick={() => setSheetOpen(false)}>닫기</Button>}>
         <Markdown>{SAMPLE_MARKDOWN}</Markdown>
       </Sheet>
+      </>}
     </section>
   );
 };

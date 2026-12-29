@@ -1,6 +1,7 @@
 html, body, #root { height: 100%; margin: 0; }
 .page { padding: 16px 24px; display: flex; flex-direction: column; gap: 16px; }
 .version-badge { font-size: 12px; opacity: 0.7; }
+.ai-switch { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .placeholder { opacity: 0.8; }
 .page .health-grid { display: grid; grid-template-columns: max-content max-content 1fr; gap: 6px 16px; align-items: baseline; }
 .state-ok { color: var(--dt-colors-text-success-default, green); }

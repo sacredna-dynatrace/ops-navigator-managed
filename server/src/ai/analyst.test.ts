@@ -86,7 +86,7 @@ const setup = (script: Parameters<typeof fakeClaude>[0], limits: Partial<typeof 
   const app = Fastify();
   app.decorateRequest("user", "");
   app.addHook("onRequest", async (request) => { request.user = String(request.headers["x-user"] ?? "kim"); });
-  aiRoutes(app, analyst, () => "off");
+  aiRoutes(app, analyst, () => null);
   const events = (body: string) => body.split("\n\n").flatMap((part) => { const data = /^data: (.*)$/m.exec(part)?.[1]; return data ? [JSON.parse(data) as AiEvent] : []; });
   const post = async (url: string, payload: object = {}, user = "kim") => {
     const response = await app.inject({ method: "POST", url, payload, headers: { "x-user": user } });
@@ -116,6 +116,12 @@ describe("analysis", () => {
 
     const { conversation } = (await app.inject(`/api/ai/problem/${ID}`)).json();
     expect(conversation).toMatchObject({ running: false, costUsd: 0.0012, exchanges: [{ question: null, answer: "## 결론", steps: [{ text: "Checking logs" }, { ok: true }, { ok: false }] }] });
+  });
+
+  it("sends nothing to Claude when the AI was turned off while the figures were read", async () => {
+    const { requests, analyze } = setup([answer(say("A"))], {}, { allowed: () => false });
+    expect((await analyze()).response.statusCode).toBe(503);
+    expect(requests).toHaveLength(0);
   });
 
   it("analyzes an entity from its figures, apart from the problems", async () => {

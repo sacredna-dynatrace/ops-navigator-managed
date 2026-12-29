@@ -403,6 +403,8 @@
 .flow-legend i.is-lit { background: repeating-linear-gradient(90deg, var(--active) 0 6px, transparent 6px 10px), var(--ops-edge-mid); }
 .flow-legend i.is-back { height: 0; background: none; border-top: 2px dashed var(--ops-edge-mid); }
 .flow-restart { margin-top: 10px; }
+/* The AI is hidden: no gap where its button would be. */
+.flow-restart:empty { display: none; }
 .flow-relations { margin: 6px 0 14px; padding: 0; list-style: none; font-size: 12px; }
 .flow-relations li { padding: 2px 0; }
 .flow-relations button { padding: 0; border: 0; background: none; color: var(--ops-link); cursor: pointer; font-size: 12px; text-align: left; }
