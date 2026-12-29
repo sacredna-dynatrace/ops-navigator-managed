@@ -128,6 +128,7 @@ export const buildApp = async (deps: AppDeps): Promise<FastifyInstance> => {
     environmentName: config.managed.name,
     uiBase: uiBaseOf(config),
     aiEnabled: aiOffReason() === null,
+    aiHidden: !config.ai.enabled,
     aiOffReason: aiOffReason(),
     user: request.user,
   }));

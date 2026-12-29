@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { Button } from "@dynatrace/strato-components/buttons";
 import { api } from "../api/client";
-import { useApi } from "../api/useApi";
 import { AiPanel, type AnalysisSubject } from "./AiPanel";
+import { AnalyzeButton } from "./AnalyzeButton";
 import { formatWhen } from "../pages/blastText";
 
 type NodeAnalyzeProps = {
@@ -18,7 +17,6 @@ type NodeAnalyzeProps = {
 
 /** The button in a details panel that asks Claude about the entity, over the timeframe on the screen. */
 export const NodeAnalyze = ({ id, name, kind, window, flag }: NodeAnalyzeProps) => {
-  const config = useApi(api.config);
   /** Kept as it was on the click: a refresh moves the timeframe on under an open panel. */
   const [asked, setAsked] = useState<NodeAnalyzeProps | null>(null);
   const subject = useMemo<AnalysisSubject | null>(() => asked && {
@@ -29,7 +27,7 @@ export const NodeAnalyze = ({ id, name, kind, window, flag }: NodeAnalyzeProps) 
     start: (options, onEvent) => api.analyzeNode(asked.id, { ...options, ...asked.window, flag: asked.flag }, onEvent),
   }, [asked]);
   return <div className="flow-restart">
-    <span title={config.data?.aiOffReason ?? undefined}><Button variant="emphasized" size="condensed" disabled={!config.data?.aiEnabled} onClick={() => setAsked({ id, name, kind, window, flag })}>Claude로 분석</Button></span>
+    <AnalyzeButton onClick={() => setAsked({ id, name, kind, window, flag })} />
     {subject && <AiPanel key={subject.key} subject={subject} onClose={() => setAsked(null)} />}
   </div>;
 };

@@ -56,6 +56,21 @@ cp config/dt-config.example.yaml config/dt-config.yaml
 
 Security 페이지는 S/W 지원 종료일을 1주일에 한 번 `https://endoflife.date`에서 받습니다. 제품 이름만 보내고 환경 정보는 보내지 않습니다. 나갈 수 없는 망이면 앱에 들어 있는 표를 쓰고, `config/app.yaml`의 `security.fetchLifecycle: false`로 끌 수 있습니다.
 
+#### AI를 쓸 수 없는 환경
+
+내부 LLM이 없고 외부 AI에도 연결할 수 없는 곳에서는 `config/app.yaml`에서 AI를 끕니다.
+
+```yaml
+ai:
+  enabled: false
+security:
+  fetchLifecycle: false   # 인터넷에 나갈 수 없으면 함께 끔
+```
+
+앱을 다시 켜면 "Claude로 분석" 버튼과 Status 페이지의 AI 항목이 사라지고, 서버도 Claude와 MCP 서버를 쓰지 않습니다. `ANTHROPIC_API_KEY`, `DT_MCP_TOKEN`, `config/dt-config.yaml`은 필요 없습니다. 문제, 토폴로지, 보안 화면은 그대로 쓸 수 있습니다. 키가 없거나 MCP 서버가 준비되지 않은 경우에는 버튼이 회색으로 남고 이유가 표시됩니다.
+
+글꼴은 브라우저가 `dt-cdn.net`에서 받습니다. 막혀 있으면 PC의 기본 글꼴로 보입니다.
+
 ### 3. 실행
 
 ```bash

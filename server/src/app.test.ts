@@ -73,6 +73,13 @@ describe("BFF routes", () => {
     expect(response.body).not.toContain("secrets");
   });
 
+  it("tells the screens to hide the AI only when the configuration turned it off", async () => {
+    // No key: something to fix, so the button stays and says why.
+    expect((await (await app()).inject("/api/config")).json()).toMatchObject({ aiEnabled: false, aiHidden: false });
+    const off = await app({ config: { ...config, ai: { ...config.ai, enabled: false } } });
+    expect((await off.inject("/api/config")).json()).toMatchObject({ aiEnabled: false, aiHidden: true });
+  });
+
   it("lists management zones by name", async () => {
     const server = await app({
       dt: fakeDt({ items: [{ objectId: "b", value: { name: "Payments" } }, { objectId: "a", value: { name: "Booking" } }] }),
